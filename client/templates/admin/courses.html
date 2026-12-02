@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Courses | The Unofficial Kent State University Portal</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f1f3f6;
+            display: flex;
+            flex-direction: column;
+            color: #333;
+        }
+
+        header {
+            background: #002855;
+            color: white;
+            padding: 22px 8%;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            object-fit: contain;
+        }
+
+        header h1 {
+            font-size: 22px;
+        }
+
+        header p {
+            font-size: 12px;
+            margin-top: 4px;
+            color: #d5dfec;
+        }
+
+        main {
+            width: min(100% - 40px, 960px);
+            margin: 0 auto;
+            padding: 40px 0;
+            flex: 1;
+        }
+
+        .page-heading {
+            color: #002855;
+            font-size: 30px;
+            margin-bottom: 24px;
+        }
+
+        .form-card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 28px;
+            margin-bottom: 24px;
+        }
+
+        .form-card h2 {
+            color: #002855;
+            font-size: 21px;
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 18px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        input,
+        select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: white;
+            font-size: 14px;
+        }
+
+        select[multiple] {
+            min-height: 132px;
+        }
+
+        input:focus,
+        select:focus {
+            outline: none;
+            border-color: #0056a6;
+            box-shadow: 0 0 0 2px rgba(0, 86, 166, 0.12);
+        }
+
+        .field-help {
+            color: #666;
+            font-size: 13px;
+            margin-top: 7px;
+        }
+
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #002855;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #004080;
+        }
+
+        button:focus-visible {
+            outline: 3px solid #f5b335;
+            outline-offset: 3px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 18px 5%;
+            }
+
+            main {
+                padding: 32px 0;
+            }
+
+            .form-card {
+                padding: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <img src="../../assets/K_Emblem_RGB.png" alt="University Logo" class="logo">
+
+        <div>
+            <h1>Kent State University</h1>
+            <p>The Unofficial Portal</p>
+        </div>
+    </header>
+
+    <main>
+        <h1 class="page-heading">Manage Courses</h1>
+
+        <section class="form-card" aria-labelledby="add-course-heading">
+            <h2 id="add-course-heading">Add Course</h2>
+            <form action="/admin/courses/add" method="POST">
+                <div class="form-group">
+                    <label for="title">Title</label>
+                    <input type="text" id="title" name="title" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="credits">Credits</label>
+                    <input type="number" id="credits" name="credits" step="1" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="department">Department</label>
+                    <select id="department" name="department" required>
+                        <option value="" selected disabled>Select a department</option>
+                        {% for department in departments %}
+                            <option value="{{ department.value }}">{{ department.label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="prerequisites">Prerequisites (optional)</label>
+                    <select
+                        id="prerequisites"
+                        name="prerequisites"
+                        multiple
+                        aria-describedby="prerequisites-help"
+                    >
+                        {% for course in prerequisite_courses %}
+                            <option value="{{ course.value }}">{{ course.label }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="field-help" id="prerequisites-help">
+                        Select one or more existing courses. Leave blank if there are no prerequisites.
+                    </p>
+                </div>
+
+                <button type="submit">Add Course</button>
+            </form>
+        </section>
+
+        <section class="form-card" aria-labelledby="remove-course-heading">
+            <h2 id="remove-course-heading">Remove Course</h2>
+            <form action="/admin/courses/remove" method="POST">
+                <div class="form-group">
+                    <label for="course-to-remove">Course</label>
+                    <select id="course-to-remove" name="course_id" required>
+                        <option value="" selected disabled>Select a course to remove</option>
+                        {% for course in courses %}
+                            <option value="{{ course.value }}">{{ course.label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="submit">Remove Course</button>
+            </form>
+        </section>
+    </main>
+
+    <footer>
+        The Unofficial Kent State University Portal
+    </footer>
+</body>
+</html>
