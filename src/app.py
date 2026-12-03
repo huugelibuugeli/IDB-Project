@@ -135,6 +135,43 @@ def render_instructor_grades(
     )
 
 
+def get_instructor_advisor_students(cursor, instructor_id):
+    cursor.execute(
+        """
+        SELECT student_id, first_name, last_name
+        FROM student
+        WHERE advisor_id IS NULL
+        ORDER BY last_name, first_name, student_id
+        """
+    )
+    available_students = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[1]} {row[2]} (ID: {row[0]})",
+        }
+        for row in cursor.fetchall()
+    ]
+
+    cursor.execute(
+        """
+        SELECT student_id, first_name, last_name
+        FROM student
+        WHERE advisor_id = %s
+        ORDER BY last_name, first_name, student_id
+        """,
+        (instructor_id,),
+    )
+    advisees = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[1]} {row[2]} (ID: {row[0]})",
+        }
+        for row in cursor.fetchall()
+    ]
+
+    return available_students, advisees
+
+
 @app.route("/", methods=["GET"])
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -181,6 +218,64 @@ def login():
         session["username"] = str(account[0])
         session["role"] = role
         return redirect(url_for("home"))
+    finally:
+        cursor.close()
+
+@app.route("/home", methods=["GET"])
+def home():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    cursor = config.dbserver.cursor()
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+
+        if role == "student":
+            cursor.execute(
+                """
+                SELECT s.first_name, s.last_name,
+                       i.first_name, i.last_name, i.department_name
+                FROM student AS s
+                LEFT JOIN instructor AS i ON i.instructor_id = s.advisor_id
+                WHERE s.student_id = %s
+                """,
+                (user_id,),
+            )
+            student = cursor.fetchone()
+            if student is None:
+                abort(403)
+
+            return render_template(
+                "student/student_home.html",
+                student_first_name=student[0],
+                student_last_name=student[1],
+                advisor_first_name=student[2] or "",
+                advisor_last_name=student[3] or "",
+                advisor_email="",
+                advisor_department=student[4] or "",
+            )
+
+        template, first_name_key, last_name_key = HOME_TEMPLATES[role]
+        table, id_column = ROLE_TABLE_BY_NAME[role]
+        cursor.execute(
+            f"SELECT first_name, last_name FROM `{table}` WHERE `{id_column}` = %s",
+            (user_id,),
+        )
+        person = cursor.fetchone()
+        if person is None:
+            abort(403)
+
+        return render_template(
+            template,
+            **{
+                first_name_key: person[0],
+                last_name_key: person[1],
+            },
+        )
     finally:
         cursor.close()
 
@@ -382,63 +477,79 @@ def instructor_grades():
             config.dbserver.rollback()
         cursor.close()
 
-
-@app.route("/home", methods=["GET"])
-def home():
+@app.route("/advisor-hub", methods=["GET", "POST"])
+def instructor_advisor():
     user_id = session.get("id")
     if not session.get("loggedin") or user_id is None:
         return redirect(url_for("login"))
 
     cursor = config.dbserver.cursor()
+    committed = False
     try:
         role = get_user_role(cursor, user_id)
         if role is None:
             session.clear()
             return redirect(url_for("login"))
-
-        if role == "student":
-            cursor.execute(
-                """
-                SELECT s.first_name, s.last_name,
-                       i.first_name, i.last_name, i.department_name
-                FROM student AS s
-                LEFT JOIN instructor AS i ON i.instructor_id = s.advisor_id
-                WHERE s.student_id = %s
-                """,
-                (user_id,),
-            )
-            student = cursor.fetchone()
-            if student is None:
-                abort(403)
-
-            return render_template(
-                "student/student_home.html",
-                student_first_name=student[0],
-                student_last_name=student[1],
-                advisor_first_name=student[2] or "",
-                advisor_last_name=student[3] or "",
-                advisor_email="",
-                advisor_department=student[4] or "",
-            )
-
-        template, first_name_key, last_name_key = HOME_TEMPLATES[role]
-        table, id_column = ROLE_TABLE_BY_NAME[role]
-        cursor.execute(
-            f"SELECT first_name, last_name FROM `{table}` WHERE `{id_column}` = %s",
-            (user_id,),
-        )
-        person = cursor.fetchone()
-        if person is None:
+        if role != "instructor":
             abort(403)
 
-        return render_template(
-            template,
-            **{
-                first_name_key: person[0],
-                last_name_key: person[1],
-            },
-        )
+        if request.method == "GET":
+            available_students, advisees = get_instructor_advisor_students(
+                cursor,
+                user_id,
+            )
+            return render_template(
+                "instructor/instructor_advisor.html",
+                available_students=available_students,
+                advisees=advisees,
+            )
+
+        action = request.form.get("advisor_action", "")
+        student_value = request.form.get("student_id", "").strip()
+        try:
+            student_id = int(student_value)
+        except ValueError:
+            flash("Select a valid student.", "error")
+            return redirect(url_for("instructor_advisor"))
+
+        if action == "add":
+            cursor.execute(
+                """
+                UPDATE student SET advisor_id = %s
+                WHERE student_id = %s AND advisor_id IS NULL
+                """,
+                (user_id, student_id),
+            )
+            if cursor.rowcount != 1:
+                flash(
+                    "That student is unavailable or already has an advisor.",
+                    "error",
+                )
+                return redirect(url_for("instructor_advisor"))
+            success_message = "Student added as your advisee."
+        elif action == "remove":
+            cursor.execute(
+                """
+                UPDATE student SET advisor_id = NULL
+                WHERE student_id = %s AND advisor_id = %s
+                """,
+                (student_id, user_id),
+            )
+            if cursor.rowcount != 1:
+                flash("That student is not currently your advisee.", "error")
+                return redirect(url_for("instructor_advisor"))
+            success_message = "Student removed from your advisees."
+        else:
+            flash("Choose whether to add or remove a student.", "error")
+            return redirect(url_for("instructor_advisor"))
+
+        config.dbserver.commit()
+        committed = True
+        flash(success_message, "success")
+        return redirect(url_for("instructor_advisor"))
     finally:
+        if not committed:
+            config.dbserver.rollback()
         cursor.close()
 
 
