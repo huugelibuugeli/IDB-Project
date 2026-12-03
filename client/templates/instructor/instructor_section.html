@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Section Information | The Unofficial Kent State University Portal</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f1f3f6;
+            display: flex;
+            flex-direction: column;
+            color: #333;
+        }
+
+        header {
+            background: #002855;
+            color: white;
+            padding: 22px 8%;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            object-fit: contain;
+        }
+
+        header h1 {
+            font-size: 22px;
+        }
+
+        header p {
+            font-size: 12px;
+            margin-top: 4px;
+            color: #d5dfec;
+        }
+
+        main {
+            width: min(100% - 40px, 960px);
+            margin: 0 auto;
+            padding: 40px 0;
+            flex: 1;
+        }
+
+        .page-heading {
+            color: #002855;
+            font-size: 30px;
+            margin-bottom: 24px;
+        }
+
+        .content-card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 28px;
+        }
+
+        .content-card h2 {
+            color: #002855;
+            font-size: 21px;
+            margin-bottom: 16px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        select,
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: white;
+            font-size: 14px;
+        }
+
+        select:focus,
+        input:focus {
+            outline: none;
+            border-color: #0056a6;
+            box-shadow: 0 0 0 2px rgba(0, 86, 166, 0.12);
+        }
+
+        .field-help {
+            color: #666;
+            font-size: 14px;
+            line-height: 1.5;
+            margin-bottom: 16px;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            color: #002855;
+            font-size: 14px;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 18px 5%;
+            }
+
+            main {
+                padding: 32px 0;
+            }
+
+            .content-card {
+                padding: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <img src="../../assets/K_Emblem_RGB.png" alt="University Logo" class="logo">
+
+        <div>
+            <h1>Kent State University</h1>
+            <p>The Unofficial Portal</p>
+        </div>
+    </header>
+
+    <main>
+        <h1 class="page-heading">Section Information</h1>
+
+        <section
+            class="content-card"
+            aria-labelledby="sections-heading"
+            id="section-data"
+            data-students-by-section='{{ students_by_section | default({}, true) | tojson | forceescape }}'
+        >
+            <h2 id="sections-heading">Your Sections and Rosters</h2>
+            <p class="field-help">Choose a year, then a section you are teaching or have taught to view its roster.</p>
+
+            <div class="form-group">
+                <label for="year">Year</label>
+                <input type="number" id="year" step="1" placeholder="Enter a year">
+            </div>
+
+            <div class="form-group">
+                <label for="section">Section</label>
+                <select id="section" disabled>
+                    <option value="" selected disabled>Select a year first</option>
+                    {% for section in sections %}
+                        <option
+                            value="{{ section.value }}"
+                            data-year="{{ section.year }}"
+                            hidden
+                        >
+                            {{ section.label }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <p class="field-help" id="section-message" aria-live="polite">
+                Enter a year to see your sections.
+            </p>
+
+            <div id="roster" hidden>
+                <h2>Students in Section</h2>
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Student Name</th>
+                            </tr>
+                        </thead>
+                        <tbody id="student-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        The Unofficial Kent State University Portal
+    </footer>
+
+    <script>
+        const sectionData = document.getElementById("section-data");
+        const studentsBySection = JSON.parse(sectionData.dataset.studentsBySection);
+        const yearInput = document.getElementById("year");
+        const sectionSelect = document.getElementById("section");
+        const sectionOptions = Array.from(sectionSelect.options).slice(1);
+        const sectionPlaceholder = sectionSelect.options[0];
+        const roster = document.getElementById("roster");
+        const studentRows = document.getElementById("student-rows");
+        const sectionMessage = document.getElementById("section-message");
+
+        yearInput.addEventListener("input", () => {
+            const year = yearInput.value;
+            let availableCount = 0;
+
+            sectionSelect.value = "";
+            sectionOptions.forEach((option) => {
+                const isAvailable = year && option.dataset.year === year;
+                option.hidden = !isAvailable;
+                if (isAvailable) {
+                    availableCount += 1;
+                }
+            });
+
+            sectionPlaceholder.textContent = !year
+                ? "Select a year first"
+                : availableCount
+                    ? "Select a section"
+                    : "No sections available for this year";
+            sectionSelect.disabled = !year || availableCount === 0;
+            roster.hidden = true;
+            studentRows.replaceChildren();
+            sectionMessage.textContent = !year
+                ? "Enter a year to see your sections."
+                : availableCount
+                    ? "Select a section to view its roster."
+                    : "You have no sections for this year.";
+        });
+
+        sectionSelect.addEventListener("change", () => {
+            const students = studentsBySection[sectionSelect.value] || [];
+            studentRows.replaceChildren();
+            roster.hidden = students.length === 0;
+
+            if (students.length === 0) {
+                sectionMessage.textContent = "No students are listed for this section.";
+                return;
+            }
+
+            students.forEach((student) => {
+                const row = document.createElement("tr");
+                const nameCell = document.createElement("td");
+                nameCell.textContent = student.label;
+                row.appendChild(nameCell);
+                studentRows.appendChild(row);
+            });
+
+            sectionMessage.textContent = "";
+        });
+    </script>
+</body>
+</html>
