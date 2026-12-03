@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Instructor Home | The Unofficial Kent State University Portal</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f1f3f6;
+            display: flex;
+            flex-direction: column;
+            color: #333;
+        }
+
+        header {
+            background: #002855;
+            color: white;
+            padding: 22px 8%;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            object-fit: contain;
+        }
+
+        header h1 {
+            font-size: 22px;
+        }
+
+        header p {
+            font-size: 12px;
+            margin-top: 4px;
+            color: #d5dfec;
+        }
+
+        main {
+            width: min(100% - 40px, 960px);
+            margin: 0 auto;
+            padding: 48px 0;
+            flex: 1;
+        }
+
+        .welcome {
+            margin-bottom: 28px;
+        }
+
+        .welcome h2 {
+            color: #002855;
+            font-size: 30px;
+            margin-bottom: 8px;
+        }
+
+        .welcome p {
+            color: #666;
+        }
+
+        .actions-card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 28px;
+        }
+
+        .actions-card h3 {
+            color: #002855;
+            font-size: 20px;
+            margin-bottom: 16px;
+        }
+
+        .action-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px;
+        }
+
+        .action-link {
+            display: flex;
+            align-items: center;
+            min-height: 58px;
+            padding: 16px 18px;
+            background: #002855;
+            border-radius: 5px;
+            color: white;
+            font-size: 15px;
+            font-weight: bold;
+            line-height: 1.4;
+            text-decoration: none;
+            transition: background-color 0.15s ease-in-out;
+        }
+
+        .action-link:hover {
+            background: #004080;
+        }
+
+        .action-link:focus-visible {
+            outline: 3px solid #f5b335;
+            outline-offset: 3px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 18px 5%;
+            }
+
+            main {
+                padding: 32px 0;
+            }
+
+            .action-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .actions-card {
+                padding: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <img src="../../assets/K_Emblem_RGB.png" alt="University Logo" class="logo">
+
+        <div>
+            <h1>Kent State University</h1>
+            <p>The Unofficial Portal</p>
+        </div>
+    </header>
+
+    <main>
+        <section class="welcome" aria-labelledby="instructor-name">
+            <h2 id="instructor-name">{{ instructor_first_name }} {{ instructor_last_name }}</h2>
+            <p>Welcome to your instructor portal.</p>
+        </section>
+
+        <section class="actions-card" aria-labelledby="actions-heading">
+            <h3 id="actions-heading">Instructor Services</h3>
+            <nav class="action-grid" aria-label="Instructor services">
+                <a class="action-link" href="instructor_grades">Modify Grades</a>
+                <a class="action-link" href="instructor_advisor">Advisor Hub</a>
+                <a class="action-link" href="instructor_section">Section Information</a>
+                <a class="action-link" href="personal_info">Modify Personal Information</a>
+            </nav>
+        </section>
+    </main>
+
+    <footer>
+        The Unofficial Kent State University Portal
+    </footer>
+</body>
+</html>
