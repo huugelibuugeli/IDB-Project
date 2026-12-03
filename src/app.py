@@ -552,6 +552,76 @@ def instructor_advisor():
             config.dbserver.rollback()
         cursor.close()
 
+@app.route("/instructor_section", methods=["GET"])
+def instructor_section():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    cursor = config.dbserver.cursor()
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if role != "instructor":
+            abort(403)
+
+        cursor.execute(
+            """
+            SELECT s.section_id, s.course_id, c.title, s.semester, s.year
+            FROM teaches AS t
+            JOIN section AS s ON s.section_id = t.section_id
+            JOIN course AS c ON c.course_id = s.course_id
+            WHERE t.instructor_id = %s
+            ORDER BY s.year DESC, s.semester, s.course_id, s.section_id
+            """,
+            (user_id,),
+        )
+        section_rows = cursor.fetchall()
+        sections = [
+            {
+                "value": str(row[0]),
+                "label": (
+                    f"{row[1]} - {row[2]} "
+                    f"({row[3]} {row[4]}, Section {row[0]})"
+                ),
+                "year": row[4],
+            }
+            for row in section_rows
+        ]
+        students_by_section = {
+            section["value"]: [] for section in sections
+        }
+
+        cursor.execute(
+            """
+            SELECT t.section_id, st.student_id, st.first_name, st.last_name
+            FROM teaches AS assigned
+            JOIN takes AS t ON t.section_id = assigned.section_id
+            JOIN student AS st ON st.student_id = t.student_id
+            WHERE assigned.instructor_id = %s
+            ORDER BY t.section_id, st.last_name, st.first_name, st.student_id
+            """,
+            (user_id,),
+        )
+        for row in cursor.fetchall():
+            students_by_section[str(row[0])].append(
+                {
+                    "value": str(row[1]),
+                    "label": f"{row[2]} {row[3]} (ID: {row[1]})",
+                }
+            )
+
+        return render_template(
+            "instructor/instructor_section.html",
+            sections=sections,
+            students_by_section=students_by_section,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
 
 if __name__ == "__main__":
     app.run()
