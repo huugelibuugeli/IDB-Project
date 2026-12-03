@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Access Denied | The Unofficial Kent State University Portal</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f1f3f6;
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            background: #002855;
+            color: white;
+            padding: 22px 8%;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            object-fit: contain;
+        }
+
+        header h1 {
+            font-size: 22px;
+        }
+
+        header p {
+            font-size: 12px;
+            margin-top: 4px;
+            color: #d5dfec;
+        }
+
+        main {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 40px 20px;
+        }
+
+        .message-card {
+            width: 100%;
+            max-width: 480px;
+            padding: 40px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            text-align: center;
+        }
+
+        h2 {
+            color: #002855;
+            font-size: 26px;
+            margin-bottom: 12px;
+        }
+
+        .message {
+            color: #555;
+            line-height: 1.5;
+            margin-bottom: 26px;
+        }
+
+        .login-link {
+            display: inline-block;
+            padding: 12px 20px;
+            background: #002855;
+            color: white;
+            border-radius: 5px;
+            font-weight: bold;
+            text-decoration: none;
+        }
+
+        .login-link:hover {
+            background: #004080;
+        }
+
+        @media (max-width: 480px) {
+            header {
+                padding: 18px 5%;
+            }
+
+            .message-card {
+                padding: 30px 22px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <img src="{{ url_for('static', filename='K_Emblem_RGB.png') }}" alt="University Logo" class="logo">
+        <div>
+            <h1>Kent State University</h1>
+            <p>The Unofficial Portal</p>
+        </div>
+    </header>
+
+    <main>
+        <section class="message-card" aria-labelledby="access-denied-title">
+            <h2 id="access-denied-title">Access Denied</h2>
+            <p class="message" role="alert">You do not have permission to access this page.</p>
+            <a class="login-link" href="{{ url_for('login') }}">Return to sign in</a>
+        </section>
+    </main>
+</body>
+</html>
