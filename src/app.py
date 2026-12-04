@@ -279,6 +279,7 @@ def home():
     finally:
         cursor.close()
 
+# INSTRUCTION GRADES HANDLER
 @app.route("/instructor_grades", methods=["GET", "POST"])
 def instructor_grades():
     user_id = session.get("id")
@@ -477,6 +478,7 @@ def instructor_grades():
             config.dbserver.rollback()
         cursor.close()
 
+# INSTRUCTOR ADVISOR HANDLER
 @app.route("/advisor-hub", methods=["GET", "POST"])
 def instructor_advisor():
     user_id = session.get("id")
@@ -552,6 +554,7 @@ def instructor_advisor():
             config.dbserver.rollback()
         cursor.close()
 
+# INSTRUCTOR SECTION HANDLER
 @app.route("/instructor_section", methods=["GET"])
 def instructor_section():
     user_id = session.get("id")
@@ -622,6 +625,344 @@ def instructor_section():
         config.dbserver.rollback()
         cursor.close()
 
+# ADMIN ADD COURSES HANDLER
+def get_admin_course_data(cursor):
+    cursor.execute(
+        """
+        SELECT course_id, title, credits
+        FROM course
+        ORDER BY course_id
+        """
+    )
+    courses = [
+        {
+            "value": row[0],
+            "label": f"{row[0]} - {row[1]} ({row[2]} credits)",
+        }
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT course_id, title
+        FROM course
+        ORDER BY course_id
+        """
+    )
+    prerequisite_courses = [
+        {"value": row[0], "label": f"{row[0]} - {row[1]}"}
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        "SELECT department_name FROM department ORDER BY department_name"
+    )
+    departments = [
+        {"value": row[0], "label": row[0]}
+        for row in cursor.fetchall()
+    ]
+
+    return courses, prerequisite_courses, departments
+
+
+@app.route("/admin_course", methods=["GET", "POST"])
+def admin_course():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if role != "admin":
+            abort(403)
+
+        if request.method == "GET":
+            courses, prerequisite_courses, departments = get_admin_course_data(cursor)
+            return render_template(
+                "admin/admin_courses.html",
+                courses=courses,
+                prerequisite_courses=prerequisite_courses,
+                departments=departments,
+            )
+
+        action = request.form.get("course_action", "")
+        if action == "add":
+            course_id = request.form.get("course_id", "").strip().upper()
+            title = request.form.get("title", "").strip()
+            department = request.form.get("department", "").strip()
+            prerequisite_ids = list(
+                dict.fromkeys(
+                    value.strip()
+                    for value in request.form.getlist("prerequisites")
+                    if value.strip()
+                )
+            )
+            try:
+                credits = int(request.form.get("credits", "").strip())
+            except ValueError:
+                flash("Credits must be a whole number.", "error")
+                return redirect(url_for("admin_course"))
+
+            if not course_id or len(course_id) > 8:
+                flash("Enter a course ID between 1 and 8 characters.", "error")
+                return redirect(url_for("admin_course"))
+            if not title or len(title) > 30:
+                flash("Enter a course title between 1 and 30 characters.", "error")
+                return redirect(url_for("admin_course"))
+            if credits < 1 or credits > 99:
+                flash("Credits must be between 1 and 99.", "error")
+                return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                "SELECT 1 FROM department WHERE department_name = %s",
+                (department,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid department.", "error")
+                return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                "SELECT 1 FROM course WHERE course_id = %s",
+                (course_id,),
+            )
+            if cursor.fetchone():
+                flash("That course ID is already in use.", "error")
+                return redirect(url_for("admin_course"))
+
+            if course_id in prerequisite_ids:
+                flash("A course cannot be its own prerequisite.", "error")
+                return redirect(url_for("admin_course"))
+            if prerequisite_ids:
+                placeholders = ", ".join("%s" for _ in prerequisite_ids)
+                cursor.execute(
+                    f"SELECT course_id FROM course WHERE course_id IN ({placeholders})",
+                    tuple(prerequisite_ids),
+                )
+                found_prerequisites = {row[0] for row in cursor.fetchall()}
+                if found_prerequisites != set(prerequisite_ids):
+                    flash("Select only existing prerequisite courses.", "error")
+                    return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                """
+                INSERT INTO course (course_id, title, credits, department_name)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (course_id, title, credits, department),
+            )
+            for prerequisite_id in prerequisite_ids:
+                cursor.execute(
+                    """
+                    INSERT INTO prereq (course_id, prereq_id)
+                    VALUES (%s, %s)
+                    """,
+                    (course_id, prerequisite_id),
+                )
+            success_message = "Course added successfully."
+        elif action == "remove":
+            course_id = request.form.get("course_id", "").strip()
+            if not course_id:
+                flash("Select a course to remove.", "error")
+                return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                "SELECT 1 FROM course WHERE course_id = %s",
+                (course_id,),
+            )
+            if not cursor.fetchone():
+                flash("That course does not exist.", "error")
+                return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                "SELECT 1 FROM section WHERE course_id = %s LIMIT 1",
+                (course_id,),
+            )
+            if cursor.fetchone():
+                flash(
+                    "This course is used by sections. Remove those sections first.",
+                    "error",
+                )
+                return redirect(url_for("admin_course"))
+
+            cursor.execute(
+                "SELECT 1 FROM prereq WHERE prereq_id = %s LIMIT 1",
+                (course_id,),
+            )
+            if cursor.fetchone():
+                flash(
+                    "This course is a prerequisite for another course and cannot be removed.",
+                    "error",
+                )
+                return redirect(url_for("admin_course"))
+
+            cursor.execute("DELETE FROM prereq WHERE course_id = %s", (course_id,))
+            cursor.execute("DELETE FROM course WHERE course_id = %s", (course_id,))
+            success_message = "Course removed successfully."
+        else:
+            flash("Choose whether to add or remove a course.", "error")
+            return redirect(url_for("admin_course"))
+
+        config.dbserver.commit()
+        committed = True
+        flash(success_message, "success")
+        return redirect(url_for("admin_course"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+def drain_procedure_results(cursor):
+    while True:
+        cursor.fetchall()
+        if not cursor.nextset():
+            break
+
+
+def get_admin_classroom_data(cursor):
+    cursor.execute(
+        "SELECT building_id, building_name FROM building ORDER BY building_name"
+    )
+    buildings = [
+        {"value": str(row[0]), "label": row[1]}
+        for row in cursor.fetchall()
+    ]
+
+    cursor.execute(
+        """
+        SELECT c.classroom_id, c.room_number, c.capacity, c.building_id,
+               b.building_name
+        FROM classroom AS c
+        JOIN building AS b ON b.building_id = c.building_id
+        ORDER BY b.building_name, c.room_number, c.classroom_id
+        """
+    )
+    classrooms = [
+        {
+            "value": str(row[0]),
+            "label": f"Room {row[1]} - Capacity {row[2]}",
+            "building_value": str(row[3]),
+        }
+        for row in cursor.fetchall()
+    ]
+    return buildings, classrooms
+
+# ADMIN CLASSROOM HANDLER
+@app.route("/admin_classrooms", methods=["GET", "POST"])
+def admin_classroom():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if role != "admin":
+            abort(403)
+
+        if request.method == "GET":
+            buildings, classrooms = get_admin_classroom_data(cursor)
+            return render_template(
+                "admin/admin_classrooms.html",
+                buildings=buildings,
+                classrooms=classrooms,
+            )
+
+        action = request.form.get("classroom_action", "")
+        if action == "add":
+            try:
+                room_number = int(request.form.get("room_number", "").strip())
+                capacity = int(request.form.get("capacity", "").strip())
+                building_id = int(request.form.get("building_id", "").strip())
+            except ValueError:
+                flash(
+                    "Room number, capacity, and building must be valid whole numbers.",
+                    "error",
+                )
+                return redirect(url_for("admin_classroom"))
+
+            if room_number < 1:
+                flash("Room number must be a positive whole number.", "error")
+                return redirect(url_for("admin_classroom"))
+            if capacity < 1 or capacity > 9999:
+                flash("Capacity must be between 1 and 9999.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            cursor.execute(
+                "SELECT 1 FROM building WHERE building_id = %s",
+                (building_id,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid building.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            cursor.execute(
+                """
+                SELECT 1 FROM classroom
+                WHERE room_number = %s AND building_id = %s
+                """,
+                (room_number, building_id),
+            )
+            if cursor.fetchone():
+                flash("That room number already exists in this building.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            cursor.execute(
+                "SELECT COALESCE(MAX(classroom_id), 0) + 1 FROM classroom"
+            )
+            classroom_id = int(cursor.fetchone()[0])
+            cursor.callproc(
+                "add_classroom",
+                (classroom_id, room_number, building_id, capacity),
+            )
+            drain_procedure_results(cursor)
+            success_message = "Classroom added successfully."
+        elif action == "remove":
+            try:
+                classroom_id = int(
+                    request.form.get("classroom_id", "").strip()
+                )
+                building_id = int(request.form.get("building_id", "").strip())
+            except ValueError:
+                flash("Select a building and classroom to remove.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            cursor.execute(
+                """
+                SELECT 1 FROM classroom
+                WHERE classroom_id = %s AND building_id = %s
+                """,
+                (classroom_id, building_id),
+            )
+            if not cursor.fetchone():
+                flash(
+                    "That classroom does not belong to the selected building.",
+                    "error",
+                )
+                return redirect(url_for("admin_classroom"))
+
+            cursor.callproc("remove_classroom", (classroom_id, None))
+            drain_procedure_results(cursor)
+            success_message = "Classroom removed successfully."
+        else:
+            flash("Choose whether to add or remove a classroom.", "error")
+            return redirect(url_for("admin_classroom"))
+
+        config.dbserver.commit()
+        committed = True
+        flash(success_message, "success")
+        return redirect(url_for("admin_classroom"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
 
 if __name__ == "__main__":
     app.run()

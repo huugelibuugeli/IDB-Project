@@ -123,6 +123,25 @@
             outline-offset: 3px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
         footer {
             text-align: center;
             padding: 20px;
@@ -159,9 +178,18 @@
     <main>
         <h1 class="page-heading">Manage Classrooms</h1>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
         <section class="form-card" aria-labelledby="add-classroom-heading">
             <h2 id="add-classroom-heading">Add Classroom</h2>
-            <form action="/admin/classrooms/add" method="POST">
+            <form action="{{ url_for('admin_classroom') }}" method="POST">
+                <input type="hidden" name="classroom_action" value="add">
                 <div class="form-group">
                     <label for="room-number">Room Number</label>
                     <input type="text" id="room-number" name="room_number" required>
@@ -188,7 +216,8 @@
 
         <section class="form-card" aria-labelledby="remove-classroom-heading">
             <h2 id="remove-classroom-heading">Remove Classroom</h2>
-            <form action="/admin/classrooms/remove" method="POST">
+            <form action="{{ url_for('admin_classroom') }}" method="POST">
+                <input type="hidden" name="classroom_action" value="remove">
                 <div class="form-group">
                     <label for="remove-building">Building</label>
                     <select id="remove-building" name="building_id" required>

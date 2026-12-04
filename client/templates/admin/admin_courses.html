@@ -112,6 +112,25 @@
             margin-top: 7px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
         button {
             width: 100%;
             padding: 14px;
@@ -169,17 +188,31 @@
     <main>
         <h1 class="page-heading">Manage Courses</h1>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
         <section class="form-card" aria-labelledby="add-course-heading">
             <h2 id="add-course-heading">Add Course</h2>
-            <form action="/admin/courses/add" method="POST">
+            <form action="{{ url_for('admin_course') }}" method="POST">
+                <input type="hidden" name="course_action" value="add">
+                <div class="form-group">
+                    <label for="course-id">Course ID</label>
+                    <input type="text" id="course-id" name="course_id" maxlength="8" required>
+                </div>
+
                 <div class="form-group">
                     <label for="title">Title</label>
-                    <input type="text" id="title" name="title" required>
+                    <input type="text" id="title" name="title" maxlength="30" required>
                 </div>
 
                 <div class="form-group">
                     <label for="credits">Credits</label>
-                    <input type="number" id="credits" name="credits" step="1" required>
+                    <input type="number" id="credits" name="credits" min="1" max="99" step="1" required>
                 </div>
 
                 <div class="form-group">
@@ -215,7 +248,8 @@
 
         <section class="form-card" aria-labelledby="remove-course-heading">
             <h2 id="remove-course-heading">Remove Course</h2>
-            <form action="/admin/courses/remove" method="POST">
+            <form action="{{ url_for('admin_course') }}" method="POST">
+                <input type="hidden" name="course_action" value="remove">
                 <div class="form-group">
                     <label for="course-to-remove">Course</label>
                     <select id="course-to-remove" name="course_id" required>

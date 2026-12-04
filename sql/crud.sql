@@ -365,3 +365,34 @@ AND section_id = section_id_input;
 END //
 
 DELIMITER ;
+
+DELIMITER //
+
+CREATE PROCEDURE add_classroom(
+IN classroom_id INT,
+IN room_number INT,
+IN building_id INT,
+IN capacity NUMERIC(4,0)
+)
+BEGIN
+
+INSERT INTO classroom (classroom_id, room_number, building_id, capacity)
+VALUES (classroom_id, room_number, building_id, capacity);
+
+END //
+
+DELIMITER ;
+
+DELIMITER //
+
+CREATE PROCEDURE remove_classroom (
+IN classroom_id_input INT,
+IN section_id_input INT
+)
+BEGIN
+
+DELETE FROM classroom WHERE classroom_id = classroom_id_input;
+
+END //
+
+DELIMITER ;
