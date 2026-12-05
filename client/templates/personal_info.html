@@ -74,6 +74,25 @@
             margin-bottom: 30px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
         .form-group {
             margin-bottom: 20px;
         }
@@ -143,13 +162,22 @@
             <h2 id="form-heading">Modify Personal Information</h2>
             <p class="subtitle">Update your first and last name.</p>
 
-            <form action="/personal_info" method="POST">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                    <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                        {{ message }}
+                    </p>
+                {% endfor %}
+            {% endwith %}
+
+            <form action="{{ url_for('personal_info') }}" method="POST">
                 <div class="form-group">
                     <label for="first_name">First Name</label>
                     <input
                         type="text"
                         id="first_name"
                         name="first_name"
+                        maxlength="30"
                         value="{{ first_name }}"
                         autocomplete="given-name"
                         required
@@ -162,6 +190,7 @@
                         type="text"
                         id="last_name"
                         name="last_name"
+                        maxlength="30"
                         value="{{ last_name }}"
                         autocomplete="family-name"
                         required

@@ -123,6 +123,25 @@
             outline-offset: 3px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
         footer {
             text-align: center;
             padding: 20px;
@@ -158,6 +177,14 @@
 
     <main>
         <h1 class="page-heading">Manage Students</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
 
         <section class="form-card" aria-labelledby="add-student-heading">
             <h2 id="add-student-heading">Add Student</h2>

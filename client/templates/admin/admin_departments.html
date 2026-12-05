@@ -123,6 +123,53 @@
             outline-offset: 3px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
+        .field-help {
+            color: #666;
+            font-size: 13px;
+            line-height: 1.5;
+            margin-bottom: 16px;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            color: #002855;
+            font-size: 14px;
+        }
+
         footer {
             text-align: center;
             padding: 20px;
@@ -158,6 +205,56 @@
 
     <main>
         <h1 class="page-heading">Manage Departments</h1>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
+        <section class="form-card" aria-labelledby="department-metrics-heading">
+            <h2 id="department-metrics-heading">Department Performance and Enrollment</h2>
+            <p class="field-help">
+                Grades use a 4.0 GPA scale; each student's GPA is averaged within their
+                department. Current enrollment counts students in {{ current_semester }}
+                {{ current_year }} sections. Total students counts all student records currently
+                in the database
+            </p>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Department</th>
+                            <th scope="col">Average Grade (GPA)</th>
+                            <th scope="col">Total Students</th>
+                            <th scope="col">Currently Enrolled</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for metric in department_metrics %}
+                            <tr>
+                                <td>{{ metric.department_name }}</td>
+                                <td>
+                                    {% if metric.average_gpa is not none %}
+                                        {{ "%.2f"|format(metric.average_gpa) }}
+                                    {% else %}
+                                        No grades
+                                    {% endif %}
+                                </td>
+                                <td>{{ metric.total_students }}</td>
+                                <td>{{ metric.currently_enrolled }}</td>
+                            </tr>
+                        {% else %}
+                            <tr>
+                                <td colspan="4">No department data is available.</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
 
         <section class="form-card" aria-labelledby="add-department-heading">
             <h2 id="add-department-heading">Add Department</h2>

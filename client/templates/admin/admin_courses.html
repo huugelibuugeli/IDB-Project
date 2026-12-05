@@ -95,8 +95,75 @@
             font-size: 14px;
         }
 
-        select[multiple] {
-            min-height: 132px;
+        .prerequisite-picker {
+            min-width: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        .prerequisite-picker legend {
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .prerequisite-list {
+            max-height: 220px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .prerequisite-option {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin: 0;
+            padding: 11px 12px;
+            border-bottom: 1px solid #e5e8eb;
+            cursor: pointer;
+            font-weight: normal;
+        }
+
+        .prerequisite-option:last-child {
+            border-bottom: 0;
+        }
+
+        .prerequisite-option:hover {
+            background: #f1f3f6;
+        }
+
+        .prerequisite-option input[type="checkbox"] {
+            width: 17px;
+            height: 17px;
+            flex: 0 0 auto;
+            margin: 1px 0 0;
+            padding: 0;
+            accent-color: #002855;
+        }
+
+        .prerequisite-option span {
+            line-height: 1.4;
+        }
+
+        .prerequisite-empty {
+            margin: 0;
+            padding: 12px;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .secondary-button {
+            margin-top: 10px;
+            padding: 9px 12px;
+            border: 1px solid #002855;
+            background: white;
+            color: #002855;
+            font-size: 14px;
+        }
+
+        .secondary-button:hover {
+            background: #f1f3f6;
         }
 
         input:focus,
@@ -110,6 +177,51 @@
             color: #666;
             font-size: 13px;
             margin-top: 7px;
+        }
+
+        .analytics-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+        }
+
+        .report-panel {
+            min-width: 0;
+            padding: 20px;
+            border: 1px solid #dce2e8;
+            border-radius: 6px;
+        }
+
+        .report-panel h3 {
+            color: #002855;
+            font-size: 17px;
+            margin-bottom: 16px;
+        }
+
+        .report-panel h4 {
+            color: #002855;
+            margin: 20px 0 8px;
+        }
+
+        .table-wrapper {
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        th,
+        td {
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            color: #002855;
+            font-size: 14px;
         }
 
         .status-message {
@@ -171,6 +283,10 @@
             .form-card {
                 padding: 22px;
             }
+
+            .analytics-grid {
+                grid-template-columns: 1fr;
+            }
         }
     </style>
 </head>
@@ -195,6 +311,137 @@
                 </p>
             {% endfor %}
         {% endwith %}
+
+        <section class="form-card" aria-labelledby="course-analytics-heading">
+            <h2 id="course-analytics-heading">Course Performance Reports</h2>
+            <p class="field-help">
+                Letter grades are converted to a standard 4.0 GPA scale. Averages include
+                submitted grades only; unrecognized grade values are excluded.
+            </p>
+
+            <div class="analytics-grid">
+                <section class="report-panel" aria-labelledby="range-average-heading">
+                    <h3 id="range-average-heading">Average Grade Across a Semester Range</h3>
+                    {% if average_error %}
+                        <p class="status-message status-error" role="alert">{{ average_error }}</p>
+                    {% endif %}
+                    <form action="{{ url_for('admin_course') }}" method="GET">
+                        <div class="form-group">
+                            <label for="average-course">Course</label>
+                            <select id="average-course" name="average_course_id" required>
+                                <option value="" disabled {% if not selected_course_id %}selected{% endif %}>Select a course</option>
+                                {% for course in courses %}
+                                    <option value="{{ course.value }}" {% if selected_course_id == course.value %}selected{% endif %}>
+                                        {{ course.label }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="start-semester">Start Semester</label>
+                            <select id="start-semester" name="start_semester" required>
+                                <option value="" disabled {% if not start_semester %}selected{% endif %}>Select a semester</option>
+                                {% for semester in ["Spring", "Summer", "Fall"] %}
+                                    <option value="{{ semester }}" {% if start_semester == semester %}selected{% endif %}>{{ semester }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="start-year">Start Year</label>
+                            <input id="start-year" name="start_year" type="number" min="1900" max="9999" step="1" value="{{ start_year }}" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="end-semester">End Semester</label>
+                            <select id="end-semester" name="end_semester" required>
+                                <option value="" disabled {% if not end_semester %}selected{% endif %}>Select a semester</option>
+                                {% for semester in ["Spring", "Summer", "Fall"] %}
+                                    <option value="{{ semester }}" {% if end_semester == semester %}selected{% endif %}>{{ semester }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="end-year">End Year</label>
+                            <input id="end-year" name="end_year" type="number" min="1900" max="9999" step="1" value="{{ end_year }}" required>
+                        </div>
+                        <button type="submit">Calculate Average</button>
+                    </form>
+
+                    {% if average_result %}
+                        <p class="field-help" role="status">
+                            {{ average_result.course_id }} - {{ average_result.title }}:
+                            {% if average_result.grade_count %}
+                                {{ "%.2f"|format(average_result.average_gpa) }} GPA
+                                across {{ average_result.grade_count }} grades from
+                                {{ average_result.start }} through {{ average_result.end }}.
+                            {% else %}
+                                No recognized grades in this range
+                                ({{ average_result.start }} through {{ average_result.end }}).
+                            {% endif %}
+                        </p>
+                    {% endif %}
+                </section>
+
+                <section class="report-panel" aria-labelledby="semester-ranking-heading">
+                    <h3 id="semester-ranking-heading">Best and Worst Classes by Semester</h3>
+                    {% if ranking_error %}
+                        <p class="status-message status-error" role="alert">{{ ranking_error }}</p>
+                    {% endif %}
+                    <form action="{{ url_for('admin_course') }}" method="GET">
+                        <div class="form-group">
+                            <label for="ranking-semester">Semester</label>
+                            <select id="ranking-semester" name="ranking_semester" required>
+                                <option value="" disabled {% if not selected_ranking_semester %}selected{% endif %}>Select a semester</option>
+                                {% for semester in ["Spring", "Summer", "Fall"] %}
+                                    <option value="{{ semester }}" {% if selected_ranking_semester == semester %}selected{% endif %}>{{ semester }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="ranking-year">Year</label>
+                            <input id="ranking-year" name="ranking_year" type="number" min="1900" max="9999" step="1" value="{{ ranking_year }}" required>
+                        </div>
+                        <button type="submit">Show Rankings</button>
+                    </form>
+
+                    {% if selected_ranking_semester and ranking_year and not ranking_error %}
+                        {% if best_classes %}
+                            <div class="table-wrapper">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">Performance</th>
+                                            <th scope="col">Course</th>
+                                            <th scope="col">Average GPA</th>
+                                            <th scope="col">Grades</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for course in best_classes %}
+                                            <tr>
+                                                <td>Best</td>
+                                                <td>{{ course.course_id }} - {{ course.title }}</td>
+                                                <td>{{ "%.2f"|format(course.average_gpa) }}</td>
+                                                <td>{{ course.grade_count }}</td>
+                                            </tr>
+                                        {% endfor %}
+                                        {% for course in worst_classes %}
+                                            <tr>
+                                                <td>Worst</td>
+                                                <td>{{ course.course_id }} - {{ course.title }}</td>
+                                                <td>{{ "%.2f"|format(course.average_gpa) }}</td>
+                                                <td>{{ course.grade_count }}</td>
+                                            </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        {% else %}
+                            <p class="field-help">No recognized grades were submitted for {{ selected_ranking_semester }} {{ ranking_year }}.</p>
+                        {% endif %}
+                    {% endif %}
+                </section>
+            </div>
+        </section>
 
         <section class="form-card" aria-labelledby="add-course-heading">
             <h2 id="add-course-heading">Add Course</h2>
@@ -225,22 +472,31 @@
                     </select>
                 </div>
 
-                <div class="form-group">
-                    <label for="prerequisites">Prerequisites (optional)</label>
-                    <select
-                        id="prerequisites"
-                        name="prerequisites"
-                        multiple
-                        aria-describedby="prerequisites-help"
-                    >
+                <fieldset class="form-group prerequisite-picker" aria-describedby="prerequisites-help">
+                    <legend>Prerequisites (optional)</legend>
+                    <label for="prerequisite-search">Search existing courses</label>
+                    <input type="search" id="prerequisite-search" autocomplete="off">
+                    <div class="prerequisite-list" role="group" aria-label="Existing courses">
                         {% for course in prerequisite_courses %}
-                            <option value="{{ course.value }}">{{ course.label }}</option>
+                            <label class="prerequisite-option">
+                                <input type="checkbox" name="prerequisites" value="{{ course.value }}">
+                                <span>{{ course.label }}</span>
+                            </label>
+                        {% else %}
+                            <p class="prerequisite-empty">No courses are available yet.</p>
                         {% endfor %}
-                    </select>
+                        <p class="prerequisite-empty" id="prerequisite-no-results" hidden>
+                            No courses match your search.
+                        </p>
+                    </div>
                     <p class="field-help" id="prerequisites-help">
-                        Select one or more existing courses. Leave blank if there are no prerequisites.
+                        Search, then check every course that must be completed first.
                     </p>
-                </div>
+                    <p class="field-help" id="prerequisite-count" aria-live="polite">No prerequisites selected.</p>
+                    <button class="secondary-button" type="button" id="clear-prerequisites">
+                        Clear selection
+                    </button>
+                </fieldset>
 
                 <button type="submit">Add Course</button>
             </form>
@@ -268,5 +524,49 @@
     <footer>
         The Unofficial Kent State University Portal
     </footer>
+
+    <script>
+        const prerequisiteSearch = document.getElementById("prerequisite-search");
+        const prerequisiteOptions = Array.from(
+            document.querySelectorAll(".prerequisite-option")
+        );
+        const prerequisiteCount = document.getElementById("prerequisite-count");
+        const noPrerequisiteResults = document.getElementById("prerequisite-no-results");
+        const clearPrerequisites = document.getElementById("clear-prerequisites");
+
+        function updatePrerequisitePicker() {
+            const query = prerequisiteSearch.value.trim().toLowerCase();
+            let visibleCount = 0;
+            let selectedCount = 0;
+
+            prerequisiteOptions.forEach((option) => {
+                const matches = option.textContent.toLowerCase().includes(query);
+                option.hidden = !matches;
+                if (matches) {
+                    visibleCount += 1;
+                }
+                if (option.querySelector("input").checked) {
+                    selectedCount += 1;
+                }
+            });
+
+            noPrerequisiteResults.hidden = visibleCount > 0;
+            prerequisiteCount.textContent = selectedCount
+                ? `${selectedCount} prerequisite${selectedCount === 1 ? "" : "s"} selected.`
+                : "No prerequisites selected.";
+        }
+
+        prerequisiteSearch.addEventListener("input", updatePrerequisitePicker);
+        prerequisiteOptions.forEach((option) => {
+            option.querySelector("input").addEventListener("change", updatePrerequisitePicker);
+        });
+        clearPrerequisites.addEventListener("click", () => {
+            prerequisiteOptions.forEach((option) => {
+                option.querySelector("input").checked = false;
+            });
+            updatePrerequisitePicker();
+        });
+        updatePrerequisitePicker();
+    </script>
 </body>
 </html>

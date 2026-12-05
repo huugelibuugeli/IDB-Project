@@ -123,6 +123,25 @@
             outline-offset: 3px;
         }
 
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
         footer {
             text-align: center;
             padding: 20px;
@@ -159,6 +178,14 @@
     <main>
         <h1 class="page-heading">Manage Sections</h1>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
         <section class="form-card" aria-labelledby="add-section-heading">
             <h2 id="add-section-heading">Add Section</h2>
             <form action="/admin/sections/add" method="POST">
@@ -188,27 +215,11 @@
                 </div>
 
                 <div class="form-group">
-                    <label for="building">Building</label>
-                    <select id="building" name="building_id" required>
-                        <option value="" selected disabled>Select a building</option>
-                        {% for building in buildings %}
-                            <option value="{{ building.value }}">{{ building.label }}</option>
-                        {% endfor %}
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="classroom">Classroom</label>
-                    <select id="classroom" name="classroom_id" required disabled>
-                        <option value="" selected disabled>Select a building first</option>
-                        {% for classroom in classrooms %}
-                            <option
-                                value="{{ classroom.value }}"
-                                data-building-id="{{ classroom.building_value }}"
-                                hidden
-                            >
-                                {{ classroom.label }}
-                            </option>
+                    <label for="time-slot">Time Slot</label>
+                    <select id="time-slot" name="time_slot_id" required>
+                        <option value="" selected disabled>Select a time slot</option>
+                        {% for time_slot in time_slots %}
+                            <option value="{{ time_slot.value }}">{{ time_slot.label }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -249,30 +260,5 @@
         The Unofficial Kent State University Portal
     </footer>
 
-    <script>
-        const buildingSelect = document.getElementById("building");
-        const classroomSelect = document.getElementById("classroom");
-        const classroomOptions = classroomSelect.querySelectorAll("option[data-building-id]");
-        const classroomPlaceholder = classroomSelect.options[0];
-
-        buildingSelect.addEventListener("change", () => {
-            const buildingId = buildingSelect.value;
-            let availableCount = 0;
-
-            classroomSelect.value = "";
-            classroomOptions.forEach((option) => {
-                const isAvailable = option.dataset.buildingId === buildingId;
-                option.hidden = !isAvailable;
-                if (isAvailable) {
-                    availableCount += 1;
-                }
-            });
-
-            classroomPlaceholder.textContent = availableCount
-                ? "Select a classroom"
-                : "No classrooms available for this building";
-            classroomSelect.disabled = !buildingId || availableCount === 0;
-        });
-    </script>
 </body>
 </html>

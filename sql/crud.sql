@@ -396,3 +396,57 @@ DELETE FROM classroom WHERE classroom_id = classroom_id_input;
 END //
 
 DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE add_department(
+IN department_name VARCHAR(30),
+IN budget NUMERIC(12,2),
+IN building_id INT
+)
+BEGIN
+
+INSERT INTO classroom (department_name, budget, building_id)
+VALUES (department_name, budget, building_id);
+
+END //
+
+DELIMITER //
+
+CREATE PROCEDURE remove_department (
+IN department_name VARCHAR(30)
+)
+BEGIN
+
+DELETE FROM department WHERE department_name = department_name;
+
+END //
+
+DELIMITER //
+
+CREATE PROCEDURE add_time_slot(
+IN time_slot_id INT,
+IN day VARCHAR(10),
+IN start_hour INT,
+IN start_minute INT,
+IN end_hour INT,
+IN end_minute INT
+)
+BEGIN
+
+INSERT INTO time_slot (time_slot_id, day, start_hour, start_minute, end_hour, end_minute)
+VALUES (time_slot_id, day, start_hour, start_minute, end_hour, end_minute);
+
+END //
+
+DELIMITER //
+
+CREATE PROCEDURE remove_time_slot (
+IN time_slot_id INT
+)
+BEGIN
+
+DELETE FROM time_slot WHERE time_slot_id = time_slot_id;
+
+END //

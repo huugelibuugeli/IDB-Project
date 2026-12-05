@@ -1,5 +1,7 @@
 import os
 import secrets
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from flask import Flask, abort, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -50,6 +52,33 @@ HOME_TEMPLATES = {
     ),
 }
 
+GRADE_POINT_SQL = """
+CASE UPPER(TRIM(t.grade))
+    WHEN 'A+' THEN 4.0
+    WHEN 'A' THEN 4.0
+    WHEN 'A-' THEN 3.7
+    WHEN 'B+' THEN 3.3
+    WHEN 'B' THEN 3.0
+    WHEN 'B-' THEN 2.7
+    WHEN 'C+' THEN 2.3
+    WHEN 'C' THEN 2.0
+    WHEN 'C-' THEN 1.7
+    WHEN 'D+' THEN 1.3
+    WHEN 'D' THEN 1.0
+    WHEN 'D-' THEN 0.7
+    WHEN 'F' THEN 0.0
+    ELSE NULL
+END
+"""
+SEMESTER_ORDER_SQL = """
+CASE s.semester
+    WHEN 'Spring' THEN 1
+    WHEN 'Summer' THEN 2
+    WHEN 'Fall' THEN 3
+    ELSE 0
+END
+"""
+
 
 def get_user_role(cursor, user_id):
     for role, table, id_column in ROLE_TABLES:
@@ -60,6 +89,27 @@ def get_user_role(cursor, user_id):
         if cursor.fetchone():
             return role
     return None
+
+
+def require_role(cursor, expected_role):
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    role = get_user_role(cursor, user_id)
+    if role is None:
+        session.clear()
+        return redirect(url_for("login"))
+    if role != expected_role:
+        abort(403)
+    return None
+
+
+def fetch_procedure_rows(cursor, procedure_name, args=()):
+    cursor.callproc(procedure_name, args)
+    rows = cursor.fetchall()
+    drain_procedure_results(cursor)
+    return rows
 
 
 def get_instructor_grade_data(cursor, instructor_id):
@@ -278,6 +328,67 @@ def home():
         )
     finally:
         cursor.close()
+
+
+@app.route("/personal_info", methods=["GET", "POST"])
+def personal_info():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+
+        table, id_column = ROLE_TABLE_BY_NAME[role]
+        if request.method == "POST":
+            first_name = request.form.get("first_name", "").strip()
+            last_name = request.form.get("last_name", "").strip()
+            if not first_name or len(first_name) > 30:
+                flash("Enter a first name between 1 and 30 characters.", "error")
+                return redirect(url_for("personal_info"))
+            if not last_name or len(last_name) > 30:
+                flash("Enter a last name between 1 and 30 characters.", "error")
+                return redirect(url_for("personal_info"))
+
+            cursor.execute(
+                f"""
+                UPDATE `{table}`
+                SET first_name = %s, last_name = %s
+                WHERE `{id_column}` = %s
+                """,
+                (first_name, last_name, user_id),
+            )
+            config.dbserver.commit()
+            committed = True
+            flash("Personal information updated successfully.", "success")
+            return redirect(url_for("personal_info"))
+
+        cursor.execute(
+            f"""
+            SELECT first_name, last_name
+            FROM `{table}`
+            WHERE `{id_column}` = %s
+            """,
+            (user_id,),
+        )
+        person = cursor.fetchone()
+        if person is None:
+            abort(403)
+        return render_template(
+            "personal_info.html",
+            first_name=person[0],
+            last_name=person[1],
+        )
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
 
 # INSTRUCTION GRADES HANDLER
 @app.route("/instructor_grades", methods=["GET", "POST"])
@@ -625,6 +736,284 @@ def instructor_section():
         config.dbserver.rollback()
         cursor.close()
 
+
+def get_student_section_list(
+    cursor,
+    student_id=None,
+    enrollment_state="all",
+    semester=None,
+    year=None,
+):
+    if enrollment_state not in {"all", "available", "enrolled"}:
+        raise ValueError("Unsupported section enrollment filter.")
+
+    filters = []
+    parameters = []
+    if enrollment_state != "all":
+        if student_id is None:
+            raise ValueError("A student ID is required for enrollment filters.")
+        filters.append(
+            """
+            NOT EXISTS (
+                SELECT 1 FROM takes AS enrolled
+                WHERE enrolled.section_id = s.section_id
+                  AND enrolled.student_id = %s
+            )
+            """
+            if enrollment_state == "available"
+            else """
+            EXISTS (
+                SELECT 1 FROM takes AS enrolled
+                WHERE enrolled.section_id = s.section_id
+                  AND enrolled.student_id = %s
+            )
+            """
+        )
+        parameters.append(student_id)
+    if semester:
+        filters.append("s.semester = %s")
+        parameters.append(semester)
+    if year is not None:
+        filters.append("s.year = %s")
+        parameters.append(year)
+    where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
+
+    cursor.execute(
+        f"""
+        SELECT s.section_id, s.course_id, c.title, s.semester, s.year,
+               ts.day, ts.start_hour, ts.start_minute, ts.end_hour,
+               ts.end_minute,
+               (
+                   SELECT GROUP_CONCAT(
+                       CONCAT(i.first_name, ' ', i.last_name)
+                       ORDER BY i.last_name, i.first_name
+                       SEPARATOR ', '
+                   )
+                   FROM teaches AS t
+                   JOIN instructor AS i ON i.instructor_id = t.instructor_id
+                   WHERE t.section_id = s.section_id
+               ) AS instructors
+        FROM section AS s
+        JOIN course AS c ON c.course_id = s.course_id
+        LEFT JOIN time_slot AS ts ON ts.time_slot_id = s.time_slot_id
+        {where_clause}
+        ORDER BY s.year DESC, s.semester, s.course_id, s.section_id
+        """,
+        tuple(parameters),
+    )
+    sections = []
+    for row in cursor.fetchall():
+        time_slot = None
+        if row[5] is not None:
+            time_slot = (
+                f"{row[5]} {int(row[6]):02d}:{int(row[7]):02d}-"
+                f"{int(row[8]):02d}:{int(row[9]):02d}"
+            )
+        sections.append(
+            {
+                "section_id": row[0],
+                "course_id": row[1],
+                "title": row[2],
+                "semester": row[3],
+                "year": row[4],
+                "time_slot": time_slot,
+                "instructor": row[10],
+            }
+        )
+    return sections
+
+
+@app.route("/courses", methods=["GET"])
+def student_courses():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "student")
+        if response is not None:
+            return response
+
+        semester = request.args.get("semester", "").strip()
+        year_value = request.args.get("year", "").strip()
+        if semester and semester not in {"Fall", "Spring", "Summer"}:
+            abort(400)
+        try:
+            year = int(year_value) if year_value else None
+        except ValueError:
+            abort(400)
+        if year is not None and (year < 1900 or year > 9999):
+            abort(400)
+
+        cursor.execute("SELECT DISTINCT year FROM section ORDER BY year DESC")
+        years = [row[0] for row in cursor.fetchall()]
+        sections = get_student_section_list(
+            cursor,
+            semester=semester or None,
+            year=year,
+        )
+        return render_template(
+            "student/student_courses.html",
+            sections=sections,
+            years=years,
+            selected_semester=semester,
+            selected_year=year_value,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/grades/final", methods=["GET"])
+def student_grades():
+    user_id = session.get("id")
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "student")
+        if response is not None:
+            return response
+
+        cursor.execute(
+            """
+            SELECT s.course_id, c.title, s.semester, s.year, s.section_id, t.grade
+            FROM takes AS t
+            JOIN section AS s ON s.section_id = t.section_id
+            JOIN course AS c ON c.course_id = s.course_id
+            WHERE t.student_id = %s
+            ORDER BY s.year DESC, s.semester, s.course_id, s.section_id
+            """,
+            (user_id,),
+        )
+        courses_taken = [
+            {
+                "course_id": row[0],
+                "title": row[1],
+                "semester": row[2],
+                "year": row[3],
+                "section_id": row[4],
+                "grade": row[5],
+            }
+            for row in cursor.fetchall()
+        ]
+        return render_template(
+            "student/student_grades.html",
+            courses_taken=courses_taken,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/sections", methods=["GET"])
+def student_sections():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "student")
+        if response is not None:
+            return response
+        return render_template(
+            "student/student_sections.html",
+            sections=get_student_section_list(cursor),
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/register", methods=["GET", "POST"])
+def student_register():
+    user_id = session.get("id")
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "student")
+        if response is not None:
+            return response
+
+        if request.method == "GET":
+            return render_template(
+                "student/student_register.html",
+                available_sections=get_student_section_list(
+                    cursor,
+                    user_id,
+                    enrollment_state="available",
+                ),
+            )
+
+        try:
+            section_id = int(request.form.get("section_id", "").strip())
+        except ValueError:
+            flash("Select a valid section.", "error")
+            return redirect(url_for("student_register"))
+        cursor.execute(
+            "SELECT 1 FROM section WHERE section_id = %s",
+            (section_id,),
+        )
+        if not cursor.fetchone():
+            flash("That section does not exist.", "error")
+            return redirect(url_for("student_register"))
+        cursor.execute(
+            "SELECT 1 FROM takes WHERE student_id = %s AND section_id = %s",
+            (user_id, section_id),
+        )
+        if cursor.fetchone():
+            flash("You are already registered for that section.", "error")
+            return redirect(url_for("student_register"))
+
+        cursor.callproc("enroll_student", (user_id, section_id))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("You have registered for the section.", "success")
+        return redirect(url_for("student_register"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/drop", methods=["GET", "POST"])
+def student_drop():
+    user_id = session.get("id")
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "student")
+        if response is not None:
+            return response
+
+        if request.method == "GET":
+            return render_template(
+                "student/student_drop.html",
+                enrolled_sections=get_student_section_list(
+                    cursor,
+                    user_id,
+                    enrollment_state="enrolled",
+                ),
+            )
+
+        try:
+            section_id = int(request.form.get("section_id", "").strip())
+        except ValueError:
+            flash("Select a valid section to drop.", "error")
+            return redirect(url_for("student_drop"))
+        cursor.execute(
+            "SELECT 1 FROM takes WHERE student_id = %s AND section_id = %s",
+            (user_id, section_id),
+        )
+        if not cursor.fetchone():
+            flash("You are not registered for that section.", "error")
+            return redirect(url_for("student_drop"))
+
+        cursor.callproc("drop_section", (user_id, section_id))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("You have dropped the section.", "success")
+        return redirect(url_for("student_drop"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
 # ADMIN ADD COURSES HANDLER
 def get_admin_course_data(cursor):
     cursor.execute(
@@ -637,6 +1026,7 @@ def get_admin_course_data(cursor):
     courses = [
         {
             "value": row[0],
+            "title": row[1],
             "label": f"{row[0]} - {row[1]} ({row[2]} credits)",
         }
         for row in cursor.fetchall()
@@ -663,6 +1053,169 @@ def get_admin_course_data(cursor):
     return courses, prerequisite_courses, departments
 
 
+def get_admin_course_analytics(cursor, courses):
+    cursor.execute("SELECT DISTINCT year FROM section ORDER BY year DESC")
+    years = [row[0] for row in cursor.fetchall()]
+    course_ids = {course["value"] for course in courses}
+    semester_order = {"Spring": 1, "Summer": 2, "Fall": 3}
+
+    selected_course_id = request.args.get("average_course_id", "").strip()
+    start_semester = request.args.get("start_semester", "").strip()
+    start_year_value = request.args.get("start_year", "").strip()
+    end_semester = request.args.get("end_semester", "").strip()
+    end_year_value = request.args.get("end_year", "").strip()
+    average_error = None
+    average_result = None
+    average_values = (
+        selected_course_id,
+        start_semester,
+        start_year_value,
+        end_semester,
+        end_year_value,
+    )
+    if any(average_values):
+        if not all(average_values):
+            average_error = "Choose a course and complete both ends of the semester range."
+        elif (
+            selected_course_id not in course_ids
+            or start_semester not in semester_order
+            or end_semester not in semester_order
+        ):
+            average_error = "Choose an existing course and valid semesters."
+        else:
+            try:
+                start_year = int(start_year_value)
+                end_year = int(end_year_value)
+            except ValueError:
+                average_error = "Enter valid years for the semester range."
+            else:
+                start_term = (start_year, semester_order[start_semester])
+                end_term = (end_year, semester_order[end_semester])
+                if (
+                    not 1900 <= start_year <= 9999
+                    or not 1900 <= end_year <= 9999
+                    or start_term > end_term
+                ):
+                    average_error = "The semester range is invalid or reversed."
+                else:
+                    semester_rank = SEMESTER_ORDER_SQL
+                    cursor.execute(
+                        f"""
+                        SELECT AVG({GRADE_POINT_SQL}), COUNT({GRADE_POINT_SQL})
+                        FROM section AS s
+                        JOIN takes AS t ON t.section_id = s.section_id
+                        WHERE s.course_id = %s
+                          AND (
+                              s.year > %s
+                              OR (s.year = %s AND {semester_rank} >= %s)
+                          )
+                          AND (
+                              s.year < %s
+                              OR (s.year = %s AND {semester_rank} <= %s)
+                          )
+                        """,
+                        (
+                            selected_course_id,
+                            start_year,
+                            start_year,
+                            semester_order[start_semester],
+                            end_year,
+                            end_year,
+                            semester_order[end_semester],
+                        ),
+                    )
+                    average_row = cursor.fetchone()
+                    course_title = next(
+                        course["title"]
+                        for course in courses
+                        if course["value"] == selected_course_id
+                    )
+                    average_result = {
+                        "course_id": selected_course_id,
+                        "title": course_title,
+                        "average_gpa": average_row[0],
+                        "grade_count": average_row[1],
+                        "start": f"{start_semester} {start_year}",
+                        "end": f"{end_semester} {end_year}",
+                    }
+
+    selected_ranking_semester = request.args.get(
+        "ranking_semester",
+        "",
+    ).strip()
+    ranking_year_value = request.args.get("ranking_year", "").strip()
+    ranking_error = None
+    best_classes = []
+    worst_classes = []
+    if selected_ranking_semester or ranking_year_value:
+        if selected_ranking_semester not in semester_order or not ranking_year_value:
+            ranking_error = "Choose a valid semester and year."
+        else:
+            try:
+                ranking_year = int(ranking_year_value)
+            except ValueError:
+                ranking_error = "Enter a valid year."
+            else:
+                if not 1900 <= ranking_year <= 9999:
+                    ranking_error = "Enter a year between 1900 and 9999."
+                else:
+                    cursor.execute(
+                        f"""
+                        SELECT s.course_id, c.title,
+                               AVG({GRADE_POINT_SQL}) AS average_gpa,
+                               COUNT({GRADE_POINT_SQL}) AS grade_count
+                        FROM section AS s
+                        JOIN course AS c ON c.course_id = s.course_id
+                        JOIN takes AS t ON t.section_id = s.section_id
+                        WHERE s.semester = %s AND s.year = %s
+                        GROUP BY s.course_id, c.title
+                        HAVING COUNT({GRADE_POINT_SQL}) > 0
+                        ORDER BY average_gpa DESC, s.course_id
+                        """,
+                        (selected_ranking_semester, ranking_year),
+                    )
+                    class_rows = cursor.fetchall()
+                    if class_rows:
+                        highest_gpa = max(row[2] for row in class_rows)
+                        lowest_gpa = min(row[2] for row in class_rows)
+                        best_classes = [
+                            {
+                                "course_id": row[0],
+                                "title": row[1],
+                                "average_gpa": row[2],
+                                "grade_count": row[3],
+                            }
+                            for row in class_rows
+                            if row[2] == highest_gpa
+                        ]
+                        worst_classes = [
+                            {
+                                "course_id": row[0],
+                                "title": row[1],
+                                "average_gpa": row[2],
+                                "grade_count": row[3],
+                            }
+                            for row in class_rows
+                            if row[2] == lowest_gpa
+                        ]
+
+    return {
+        "years": years,
+        "selected_course_id": selected_course_id,
+        "start_semester": start_semester,
+        "start_year": start_year_value,
+        "end_semester": end_semester,
+        "end_year": end_year_value,
+        "average_error": average_error,
+        "average_result": average_result,
+        "selected_ranking_semester": selected_ranking_semester,
+        "ranking_year": ranking_year_value,
+        "ranking_error": ranking_error,
+        "best_classes": best_classes,
+        "worst_classes": worst_classes,
+    }
+
+
 @app.route("/admin_course", methods=["GET", "POST"])
 def admin_course():
     user_id = session.get("id")
@@ -681,11 +1234,21 @@ def admin_course():
 
         if request.method == "GET":
             courses, prerequisite_courses, departments = get_admin_course_data(cursor)
-            return render_template(
-                "admin/admin_courses.html",
-                courses=courses,
-                prerequisite_courses=prerequisite_courses,
-                departments=departments,
+            analytics = get_admin_course_analytics(cursor, courses)
+            response_status = (
+                400
+                if analytics["average_error"] or analytics["ranking_error"]
+                else 200
+            )
+            return (
+                render_template(
+                    "admin/admin_courses.html",
+                    courses=courses,
+                    prerequisite_courses=prerequisite_courses,
+                    departments=departments,
+                    **analytics,
+                ),
+                response_status,
             )
 
         action = request.form.get("course_action", "")
@@ -963,6 +1526,828 @@ def admin_classroom():
         if not committed:
             config.dbserver.rollback()
         cursor.close()
+
+
+def get_admin_department_data(cursor):
+    cursor.execute(
+        "SELECT building_id, building_name FROM building ORDER BY building_name"
+    )
+    buildings = [
+        {"value": str(row[0]), "label": row[1]}
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT d.department_name, d.budget, b.building_name
+        FROM department AS d
+        JOIN building AS b ON b.building_id = d.building_id
+        ORDER BY d.department_name
+        """
+    )
+    departments = [
+        {
+            "value": row[0],
+            "label": f"{row[0]} - {row[2]} (Budget: {row[1]})",
+        }
+        for row in cursor.fetchall()
+    ]
+    return buildings, departments
+
+
+def get_current_academic_term(today=None):
+    today = today or date.today()
+    if today.month <= 5:
+        semester = "Spring"
+    elif today.month <= 8:
+        semester = "Summer"
+    else:
+        semester = "Fall"
+    return semester, today.year
+
+
+def get_admin_department_analytics(cursor, semester, year):
+    cursor.execute(
+        f"""
+        SELECT d.department_name,
+               AVG(student_metrics.average_gpa) AS average_gpa,
+               COUNT(student_metrics.student_id) AS total_students,
+               COALESCE(SUM(student_metrics.currently_enrolled), 0)
+                   AS currently_enrolled
+        FROM department AS d
+        LEFT JOIN (
+            SELECT st.student_id, st.department_name,
+                   AVG({GRADE_POINT_SQL}) AS average_gpa,
+                   MAX(
+                       CASE
+                           WHEN s.year = %s AND s.semester = %s THEN 1
+                           ELSE 0
+                       END
+                   ) AS currently_enrolled
+            FROM student AS st
+            LEFT JOIN takes AS t ON t.student_id = st.student_id
+            LEFT JOIN section AS s ON s.section_id = t.section_id
+            GROUP BY st.student_id, st.department_name
+        ) AS student_metrics
+            ON student_metrics.department_name = d.department_name
+        GROUP BY d.department_name
+        ORDER BY d.department_name
+        """,
+        (year, semester),
+    )
+    return [
+        {
+            "department_name": row[0],
+            "average_gpa": row[1],
+            "total_students": row[2],
+            "currently_enrolled": row[3],
+        }
+        for row in cursor.fetchall()
+    ]
+
+
+@app.route("/admin/departments", methods=["GET"])
+def admin_departments():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        buildings, departments = get_admin_department_data(cursor)
+        current_semester, current_year = get_current_academic_term()
+        department_metrics = get_admin_department_analytics(
+            cursor,
+            current_semester,
+            current_year,
+        )
+        return render_template(
+            "admin/admin_departments.html",
+            buildings=buildings,
+            departments=departments,
+            department_metrics=department_metrics,
+            current_semester=current_semester,
+            current_year=current_year,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/departments/add", methods=["POST"])
+def admin_department_add():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        department_name = request.form.get("department_name", "").strip()
+        budget_value = request.form.get("budget", "").strip()
+        try:
+            budget = Decimal(budget_value)
+            building_id = int(request.form.get("building_id", "").strip())
+        except (InvalidOperation, ValueError):
+            flash("Enter a valid budget and select a building.", "error")
+            return redirect(url_for("admin_departments"))
+
+        if not department_name or len(department_name) > 30:
+            flash("Enter a department name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_departments"))
+        if (
+            not budget.is_finite()
+            or budget <= 0
+            or budget > Decimal("9999999999.99")
+            or budget.as_tuple().exponent < -2
+        ):
+            flash("Budget must be positive and have no more than two decimals.", "error")
+            return redirect(url_for("admin_departments"))
+
+        cursor.execute(
+            "SELECT 1 FROM building WHERE building_id = %s",
+            (building_id,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid building.", "error")
+            return redirect(url_for("admin_departments"))
+        cursor.execute(
+            "SELECT 1 FROM department WHERE department_name = %s",
+            (department_name,),
+        )
+        if cursor.fetchone():
+            flash("That department already exists.", "error")
+            return redirect(url_for("admin_departments"))
+
+        # The existing add_department procedure inserts into classroom by mistake.
+        cursor.execute(
+            """
+            INSERT INTO department (department_name, budget, building_id)
+            VALUES (%s, %s, %s)
+            """,
+            (department_name, budget, building_id),
+        )
+        config.dbserver.commit()
+        committed = True
+        flash("Department added successfully.", "success")
+        return redirect(url_for("admin_departments"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/departments/remove", methods=["POST"])
+def admin_department_remove():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        department_name = request.form.get("department_id", "").strip()
+        if not department_name:
+            flash("Select a department to remove.", "error")
+            return redirect(url_for("admin_departments"))
+        cursor.execute(
+            "SELECT 1 FROM department WHERE department_name = %s",
+            (department_name,),
+        )
+        if not cursor.fetchone():
+            flash("That department does not exist.", "error")
+            return redirect(url_for("admin_departments"))
+        for table in ("course", "instructor", "student"):
+            cursor.execute(
+                f"SELECT 1 FROM `{table}` WHERE department_name = %s LIMIT 1",
+                (department_name,),
+            )
+            if cursor.fetchone():
+                flash(
+                    "This department is assigned to courses, instructors, or students and cannot be removed.",
+                    "error",
+                )
+                return redirect(url_for("admin_departments"))
+
+        # The existing remove_department procedure's condition matches every row.
+        cursor.execute(
+            "DELETE FROM department WHERE department_name = %s",
+            (department_name,),
+        )
+        config.dbserver.commit()
+        committed = True
+        flash("Department removed successfully.", "success")
+        return redirect(url_for("admin_departments"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+def get_admin_instructor_data(cursor):
+    instructors = fetch_procedure_rows(cursor, "get_instructors")
+    instructor_options = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[2]} {row[3]} (ID: {row[0]})",
+        }
+        for row in instructors
+    ]
+    cursor.execute(
+        "SELECT department_name FROM department ORDER BY department_name"
+    )
+    departments = [
+        {"value": row[0], "label": row[0]}
+        for row in cursor.fetchall()
+    ]
+    return instructor_options, departments
+
+
+@app.route("/admin/instructors", methods=["GET"])
+def admin_instructors():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        instructors, departments = get_admin_instructor_data(cursor)
+        return render_template(
+            "admin/admin_instructors.html",
+            instructors=instructors,
+            departments=departments,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/instructors/add", methods=["POST"])
+def admin_instructor_add():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        first_name = request.form.get("first_name", "").strip()
+        last_name = request.form.get("last_name", "").strip()
+        department_name = request.form.get("department_name", "").strip()
+        try:
+            salary = Decimal(request.form.get("salary", "").strip())
+        except InvalidOperation:
+            flash("Enter a valid salary.", "error")
+            return redirect(url_for("admin_instructors"))
+
+        if not first_name or len(first_name) > 30:
+            flash("Enter a first name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_instructors"))
+        if not last_name or len(last_name) > 30:
+            flash("Enter a last name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_instructors"))
+        if (
+            not salary.is_finite()
+            or salary <= Decimal("29000")
+            or salary > Decimal("999999.99")
+            or salary.as_tuple().exponent < -2
+        ):
+            flash("Salary must be greater than 29000 and have at most two decimals.", "error")
+            return redirect(url_for("admin_instructors"))
+        cursor.execute(
+            "SELECT 1 FROM department WHERE department_name = %s",
+            (department_name,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid department.", "error")
+            return redirect(url_for("admin_instructors"))
+
+        initial_password = secrets.token_urlsafe(9)
+        cursor.callproc(
+            "add_instructor",
+            (
+                generate_password_hash(initial_password),
+                first_name,
+                last_name,
+                salary,
+                department_name,
+            ),
+        )
+        created_account = cursor.fetchone()
+        drain_procedure_results(cursor)
+        if created_account is None:
+            raise RuntimeError("The add_instructor procedure did not return an ID.")
+        config.dbserver.commit()
+        committed = True
+        flash(
+            f"Instructor account {created_account[0]} created. "
+            f"Initial password: {initial_password}",
+            "success",
+        )
+        return redirect(url_for("admin_instructors"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/instructors/remove", methods=["POST"])
+def admin_instructor_remove():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            instructor_id = int(request.form.get("instructor_id", "").strip())
+        except ValueError:
+            flash("Select a valid instructor.", "error")
+            return redirect(url_for("admin_instructors"))
+        cursor.execute(
+            "SELECT 1 FROM instructor WHERE instructor_id = %s",
+            (instructor_id,),
+        )
+        if not cursor.fetchone():
+            flash("That instructor does not exist.", "error")
+            return redirect(url_for("admin_instructors"))
+
+        cursor.callproc("delete_instructor", (instructor_id,))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Instructor removed successfully.", "success")
+        return redirect(url_for("admin_instructors"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+def get_admin_student_data(cursor):
+    students = fetch_procedure_rows(cursor, "get_students")
+    student_options = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[2]} {row[3]} (ID: {row[0]})",
+        }
+        for row in students
+    ]
+    cursor.execute(
+        "SELECT department_name FROM department ORDER BY department_name"
+    )
+    departments = [
+        {"value": row[0], "label": row[0]}
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT instructor_id, first_name, last_name
+        FROM instructor
+        ORDER BY last_name, first_name, instructor_id
+        """
+    )
+    advisors = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[1]} {row[2]} (ID: {row[0]})",
+        }
+        for row in cursor.fetchall()
+    ]
+    return student_options, departments, advisors
+
+
+@app.route("/admin/students", methods=["GET"])
+def admin_students():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        students, departments, advisors = get_admin_student_data(cursor)
+        return render_template(
+            "admin/admin_students.html",
+            students=students,
+            departments=departments,
+            advisors=advisors,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/students/add", methods=["POST"])
+def admin_student_add():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        first_name = request.form.get("first_name", "").strip()
+        last_name = request.form.get("last_name", "").strip()
+        department_name = request.form.get("department_id", "").strip()
+        advisor_value = request.form.get("advisor_id", "").strip()
+        try:
+            credits = int(request.form.get("credits", "").strip())
+            advisor_id = int(advisor_value) if advisor_value else None
+        except ValueError:
+            flash("Credits and advisor must be valid whole numbers.", "error")
+            return redirect(url_for("admin_students"))
+        if not first_name or len(first_name) > 30:
+            flash("Enter a first name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_students"))
+        if not last_name or len(last_name) > 30:
+            flash("Enter a last name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_students"))
+        if credits < 0 or credits > 999:
+            flash("Credits must be between 0 and 999.", "error")
+            return redirect(url_for("admin_students"))
+        cursor.execute(
+            "SELECT 1 FROM department WHERE department_name = %s",
+            (department_name,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid department.", "error")
+            return redirect(url_for("admin_students"))
+        if advisor_id is not None:
+            cursor.execute(
+                "SELECT 1 FROM instructor WHERE instructor_id = %s",
+                (advisor_id,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid advisor.", "error")
+                return redirect(url_for("admin_students"))
+
+        initial_password = secrets.token_urlsafe(9)
+        cursor.callproc(
+            "add_student",
+            (
+                generate_password_hash(initial_password),
+                first_name,
+                last_name,
+                credits,
+                advisor_id,
+                department_name,
+            ),
+        )
+        created_account = cursor.fetchone()
+        drain_procedure_results(cursor)
+        if created_account is None:
+            raise RuntimeError("The add_student procedure did not return an ID.")
+        config.dbserver.commit()
+        committed = True
+        flash(
+            f"Student account {created_account[0]} created. "
+            f"Initial password: {initial_password}",
+            "success",
+        )
+        return redirect(url_for("admin_students"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/students/remove", methods=["POST"])
+def admin_student_remove():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            student_id = int(request.form.get("student_id", "").strip())
+        except ValueError:
+            flash("Select a valid student.", "error")
+            return redirect(url_for("admin_students"))
+        cursor.execute(
+            "SELECT 1 FROM student WHERE student_id = %s",
+            (student_id,),
+        )
+        if not cursor.fetchone():
+            flash("That student does not exist.", "error")
+            return redirect(url_for("admin_students"))
+
+        cursor.callproc("delete_student", (student_id,))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Student removed successfully.", "success")
+        return redirect(url_for("admin_students"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+def get_admin_section_data(cursor):
+    cursor.execute("SELECT course_id, title FROM course ORDER BY course_id")
+    courses = [
+        {"value": row[0], "label": f"{row[0]} - {row[1]}"}
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT time_slot_id, day, start_hour, start_minute, end_hour, end_minute
+        FROM time_slot
+        ORDER BY day, start_hour, start_minute, time_slot_id
+        """
+    )
+    time_slot_rows = cursor.fetchall()
+    time_slots = {
+        int(row[0]): (
+            f"{row[1]} {int(row[2]):02d}:{int(row[3]):02d}-"
+            f"{int(row[4]):02d}:{int(row[5]):02d}"
+        )
+        for row in time_slot_rows
+    }
+    instructors = fetch_procedure_rows(cursor, "get_instructors")
+    instructor_options = [
+        {
+            "value": str(row[0]),
+            "label": f"{row[2]} {row[3]} (ID: {row[0]})",
+        }
+        for row in instructors
+    ]
+    section_rows = fetch_procedure_rows(cursor, "get_sections")
+    sections = [
+        {
+            "value": str(row[0]),
+            "label": (
+                f"{row[1]} ({row[2]} {row[3]}, Section {row[0]})"
+                + (
+                    f" - {time_slots[int(row[4])]}"
+                    if row[4] is not None and int(row[4]) in time_slots
+                    else ""
+                )
+            ),
+        }
+        for row in section_rows
+    ]
+    return courses, time_slots, instructor_options, sections
+
+
+@app.route("/admin/sections", methods=["GET"])
+def admin_sections():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        courses, time_slots, instructors, sections = get_admin_section_data(cursor)
+        return render_template(
+            "admin/admin_sections.html",
+            available_courses=courses,
+            time_slots=[
+                {"value": str(key), "label": value}
+                for key, value in time_slots.items()
+            ],
+            instructors=instructors,
+            sections=sections,
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/sections/add", methods=["POST"])
+def admin_section_add():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        course_id = request.form.get("course_id", "").strip()
+        semester = request.form.get("semester", "").strip()
+        try:
+            year = int(request.form.get("year", "").strip())
+            time_slot_id = int(request.form.get("time_slot_id", "").strip())
+            instructor_id = int(request.form.get("instructor_id", "").strip())
+        except ValueError:
+            flash("Select a valid course, year, time slot, and instructor.", "error")
+            return redirect(url_for("admin_sections"))
+        if semester not in {"Fall", "Spring", "Summer"}:
+            flash("Select a valid semester.", "error")
+            return redirect(url_for("admin_sections"))
+        if year < 1900 or year > 9999:
+            flash("Enter a year between 1900 and 9999.", "error")
+            return redirect(url_for("admin_sections"))
+        cursor.execute(
+            "SELECT 1 FROM course WHERE course_id = %s",
+            (course_id,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid course.", "error")
+            return redirect(url_for("admin_sections"))
+        cursor.execute(
+            "SELECT 1 FROM time_slot WHERE time_slot_id = %s",
+            (time_slot_id,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid time slot.", "error")
+            return redirect(url_for("admin_sections"))
+        cursor.execute(
+            "SELECT 1 FROM instructor WHERE instructor_id = %s",
+            (instructor_id,),
+        )
+        if not cursor.fetchone():
+            flash("Select a valid instructor.", "error")
+            return redirect(url_for("admin_sections"))
+
+        cursor.callproc("add_section", (course_id, semester, year, time_slot_id))
+        drain_procedure_results(cursor)
+        cursor.execute("SELECT LAST_INSERT_ID()")
+        section_id = cursor.fetchone()[0]
+        if not section_id:
+            raise RuntimeError("The add_section procedure did not create a section ID.")
+        cursor.callproc("assign_instructor", (instructor_id, section_id))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Section added and instructor assigned successfully.", "success")
+        return redirect(url_for("admin_sections"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/sections/drop", methods=["POST"])
+def admin_section_drop():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            section_id = int(request.form.get("section_id", "").strip())
+        except ValueError:
+            flash("Select a valid section.", "error")
+            return redirect(url_for("admin_sections"))
+        cursor.execute(
+            "SELECT 1 FROM section WHERE section_id = %s",
+            (section_id,),
+        )
+        if not cursor.fetchone():
+            flash("That section does not exist.", "error")
+            return redirect(url_for("admin_sections"))
+
+        cursor.callproc("delete_section", (section_id,))
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Section removed successfully.", "success")
+        return redirect(url_for("admin_sections"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+def get_admin_time_slot_data(cursor):
+    cursor.execute(
+        """
+        SELECT time_slot_id, day, start_hour, start_minute, end_hour, end_minute
+        FROM time_slot
+        ORDER BY time_slot_id
+        """
+    )
+    time_slots = [
+        {
+            "value": str(row[0]),
+            "label": (
+                f"{row[1]} {int(row[2]):02d}:{int(row[3]):02d}-"
+                f"{int(row[4]):02d}:{int(row[5]):02d} (ID: {row[0]})"
+            ),
+        }
+        for row in cursor.fetchall()
+    ]
+    return time_slots
+
+
+@app.route("/admin/time-slots", methods=["GET"])
+def admin_time_slots():
+    cursor = config.dbserver.cursor()
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        return render_template(
+            "admin/admin_timeslots.html",
+            time_slots=get_admin_time_slot_data(cursor),
+        )
+    finally:
+        config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/time-slots/add", methods=["POST"])
+def admin_time_slot_add():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            start_hour = int(request.form.get("start_hour", "").strip())
+            start_minute = int(request.form.get("start_minute", "").strip())
+            end_hour = int(request.form.get("end_hour", "").strip())
+            end_minute = int(request.form.get("end_minute", "").strip())
+        except ValueError:
+            flash("Enter valid whole-number start and end times.", "error")
+            return redirect(url_for("admin_time_slots"))
+
+        allowed_days = {
+            "Monday", "Tuesday", "Wednesday", "Thursday",
+            "Friday", "Saturday", "Sunday",
+        }
+        days = list(dict.fromkeys(request.form.getlist("days")))
+        if not days or any(day not in allowed_days for day in days):
+            flash("Select at least one valid day.", "error")
+            return redirect(url_for("admin_time_slots"))
+        if (
+            not 0 <= start_hour <= 23
+            or not 0 <= end_hour <= 23
+            or not 0 <= start_minute <= 59
+            or not 0 <= end_minute <= 59
+        ):
+            flash("Hours must be 0-23 and minutes must be 0-59.", "error")
+            return redirect(url_for("admin_time_slots"))
+        if (end_hour, end_minute) <= (start_hour, start_minute):
+            flash("The end time must be later than the start time.", "error")
+            return redirect(url_for("admin_time_slots"))
+
+        cursor.execute("SELECT COALESCE(MAX(time_slot_id), 0) FROM time_slot")
+        next_time_slot_id = int(cursor.fetchone()[0]) + 1
+        for offset, day in enumerate(days):
+            cursor.callproc(
+                "add_time_slot",
+                (
+                    next_time_slot_id + offset,
+                    day,
+                    start_hour,
+                    start_minute,
+                    end_hour,
+                    end_minute,
+                ),
+            )
+            drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Time slot added successfully.", "success")
+        return redirect(url_for("admin_time_slots"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/time-slots/remove", methods=["POST"])
+def admin_time_slot_remove():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            time_slot_id = int(request.form.get("time_slot_id", "").strip())
+        except ValueError:
+            flash("Select a valid time slot.", "error")
+            return redirect(url_for("admin_time_slots"))
+        cursor.execute(
+            "SELECT 1 FROM time_slot WHERE time_slot_id = %s",
+            (time_slot_id,),
+        )
+        if not cursor.fetchone():
+            flash("That time slot does not exist.", "error")
+            return redirect(url_for("admin_time_slots"))
+        cursor.execute(
+            "SELECT 1 FROM section WHERE time_slot_id = %s LIMIT 1",
+            (time_slot_id,),
+        )
+        if cursor.fetchone():
+            flash("This time slot is used by a section and cannot be removed.", "error")
+            return redirect(url_for("admin_time_slots"))
+
+        # The existing remove_time_slot procedure's condition matches every row.
+        cursor.execute(
+            "DELETE FROM time_slot WHERE time_slot_id = %s",
+            (time_slot_id,),
+        )
+        config.dbserver.commit()
+        committed = True
+        flash("Time slot removed successfully.", "success")
+        return redirect(url_for("admin_time_slots"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
 
 if __name__ == "__main__":
     app.run()
