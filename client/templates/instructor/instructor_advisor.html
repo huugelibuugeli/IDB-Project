@@ -157,6 +157,26 @@
                 padding: 22px;
             }
         }
+
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
     </style>
 </head>
 
@@ -173,9 +193,18 @@
     <main>
         <h1 class="page-heading">Advisor Hub</h1>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="status">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
         <section class="form-card" aria-labelledby="add-advisee-heading">
             <h2 id="add-advisee-heading">Add Student as Advisee</h2>
-            <form action="/instructor/advisors/add" method="POST">
+            <form action="{{ url_for('instructor_advisor') }}" method="POST">
+                <input type="hidden" name="advisor_action" value="add">
                 <div class="form-group">
                     <label for="student-search-add">Search available students</label>
                     <input
@@ -205,7 +234,8 @@
 
         <section class="form-card" aria-labelledby="remove-advisee-heading">
             <h2 id="remove-advisee-heading">Remove Student from Your Advisees</h2>
-            <form action="/instructor/advisors/remove" method="POST">
+            <form action="{{ url_for('instructor_advisor') }}" method="POST">
+                <input type="hidden" name="advisor_action" value="remove">
                 <div class="form-group">
                     <label for="student-search-remove">Search your advisees</label>
                     <input

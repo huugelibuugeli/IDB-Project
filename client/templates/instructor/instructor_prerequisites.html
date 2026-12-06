@@ -1,0 +1,468 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manage Prerequisites | The Unofficial Kent State University Portal</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background: #f1f3f6;
+            display: flex;
+            flex-direction: column;
+            color: #333;
+        }
+
+        header {
+            background: #002855;
+            color: white;
+            padding: 22px 8%;
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .logo {
+            width: 48px;
+            height: 48px;
+            object-fit: contain;
+        }
+
+        header h1 {
+            font-size: 22px;
+        }
+
+        header p {
+            font-size: 12px;
+            margin-top: 4px;
+            color: #d5dfec;
+        }
+
+        main {
+            width: min(100% - 40px, 960px);
+            margin: 0 auto;
+            padding: 40px 0;
+            flex: 1;
+        }
+
+        .page-heading {
+            color: #002855;
+            font-size: 30px;
+            margin-bottom: 12px;
+        }
+
+        .department-info {
+            color: #666;
+            font-size: 15px;
+            margin-bottom: 24px;
+        }
+
+        .form-card {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            padding: 28px;
+            margin-bottom: 24px;
+        }
+
+        .form-card h2 {
+            color: #002855;
+            font-size: 21px;
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 18px;
+        }
+
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 8px;
+        }
+
+        input,
+        select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background: white;
+            font-size: 14px;
+        }
+
+        input:focus,
+        select:focus {
+            outline: none;
+            border-color: #0056a6;
+            box-shadow: 0 0 0 2px rgba(0, 86, 166, 0.12);
+        }
+
+        .field-help {
+            color: #666;
+            font-size: 13px;
+            margin-top: 7px;
+            line-height: 1.5;
+        }
+
+        .prerequisite-picker {
+            min-width: 0;
+            padding: 0;
+            border: 0;
+        }
+
+        .prerequisite-picker legend {
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+
+        .prerequisite-list {
+            max-height: 260px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .prerequisite-option {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            margin: 0;
+            padding: 12px;
+            border-bottom: 1px solid #e5e8eb;
+            cursor: pointer;
+            font-weight: normal;
+        }
+
+        .prerequisite-option:last-child {
+            border-bottom: 0;
+        }
+
+        .prerequisite-option:hover {
+            background: #f1f3f6;
+        }
+
+        .prerequisite-option input[type="checkbox"] {
+            width: 17px;
+            height: 17px;
+            flex: 0 0 auto;
+            margin: 1px 0 0;
+            padding: 0;
+            accent-color: #002855;
+        }
+
+        .prerequisite-option span {
+            line-height: 1.4;
+        }
+
+        .prerequisite-empty {
+            margin: 0;
+            padding: 12px;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .secondary-button {
+            margin-top: 10px;
+            padding: 9px 12px;
+            width: auto;
+            border: 1px solid #002855;
+            background: white;
+            color: #002855;
+            font-size: 14px;
+        }
+
+        .secondary-button:hover {
+            background: #f1f3f6;
+        }
+
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
+        button[type="submit"] {
+            width: 100%;
+            padding: 14px;
+            background: #002855;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        button[type="submit"]:hover {
+            background: #004080;
+        }
+
+        button:focus-visible {
+            outline: 3px solid #f5b335;
+            outline-offset: 3px;
+        }
+
+        .home-link {
+            display: inline-block;
+            color: #002855;
+            font-size: 14px;
+            text-decoration: none;
+            margin-top: 5px;
+        }
+
+        .home-link:hover {
+            text-decoration: underline;
+        }
+
+        footer {
+            text-align: center;
+            padding: 20px;
+            color: #777;
+            font-size: 12px;
+        }
+
+        @media (max-width: 600px) {
+            header {
+                padding: 18px 5%;
+            }
+
+            main {
+                padding: 32px 0;
+            }
+
+            .form-card {
+                padding: 22px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header>
+        <img src="../../assets/K_Emblem_RGB.png"
+             alt="University Logo"
+             class="logo">
+        <div>
+            <h1>Kent State University</h1>
+            <p>The Unofficial Portal</p>
+        </div>
+    </header>
+
+    <main>
+        <h1 class="page-heading">Manage Course Prerequisites</h1>
+        <p class="department-info">
+            Department: {{ department_name }}
+        </p>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}"
+                   role="{{ 'alert' if category == 'error' else 'status' }}">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+        <section class="form-card"
+                 aria-labelledby="prerequisite-heading">
+            <h2 id="prerequisite-heading">
+                Assign Course Prerequisites
+            </h2>
+            <p class="field-help">
+                Select a course and choose the courses students must
+                complete before enrolling in it.
+            </p>
+            <form method="POST"
+                  action="{{ url_for('instructor_prerequisites') }}">
+                <div class="form-group">
+                    <label for="course_id">
+                        Select Course
+                    </label>
+                    <select name="course_id"
+                            id="course_id"
+                            required>
+                        <option value="" selected disabled>
+                            Choose a course
+                        </option>
+                        {% for course in courses %}
+                            <option value="{{ course.value }}">
+                                {{ course.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <fieldset class="form-group prerequisite-picker">
+                    <legend>Select Prerequisites</legend>
+                    <label for="prerequisite-search">
+                        Search Available Courses
+                    </label>
+                    <input type="search"
+                           id="prerequisite-search"
+                           placeholder="Search by course ID or title"
+                           autocomplete="off"
+                           disabled>
+                    <div class="prerequisite-list"
+                         role="group"
+                         aria-label="Available prerequisite courses">
+                        {% for prerequisite in available_prerequisites %}
+                            <label class="prerequisite-option">
+                                <input type="checkbox"
+                                       name="prerequisites"
+                                       value="{{ prerequisite.value }}"
+                                       disabled>
+                                <span>
+                                    {{ prerequisite.label }}
+                                </span>
+                            </label>
+                        {% else %}
+                            <p class="prerequisite-empty">
+                                No prerequisite courses are available.
+                            </p>
+                        {% endfor %}
+                        <p class="prerequisite-empty"
+                           id="no-prerequisite-results"
+                           hidden>
+                            No matching courses found.
+                        </p>
+                    </div>
+                    <p class="field-help">
+                        Check all courses that must be completed first.
+                    </p>
+                    <p class="field-help"
+                       id="prerequisite-count"
+                       aria-live="polite">
+                        Select a course to choose its prerequisites.
+                    </p>
+                    <button type="button"
+                            class="secondary-button"
+                            id="clear-prerequisites"
+                            disabled>
+                        Clear Selection
+                    </button>
+                </fieldset>
+                <button type="submit">
+                    Save Prerequisites
+                </button>
+            </form>
+        </section>
+        <a class="home-link"
+           href="{{ url_for('home') }}">
+            Return to instructor home
+        </a>
+    </main>
+    <footer>
+        The Unofficial Kent State University Portal
+    </footer>
+    <script>
+        const courseSelect = document.getElementById("course_id");
+        const prerequisiteSearch =
+            document.getElementById("prerequisite-search");
+        const prerequisiteOptions = Array.from(
+            document.querySelectorAll(".prerequisite-option")
+        );
+        const prerequisiteCount =
+            document.getElementById("prerequisite-count");
+        const noResults =
+            document.getElementById("no-prerequisite-results");
+        const clearButton =
+            document.getElementById("clear-prerequisites");
+        function updatePrerequisitePicker() {
+            const query = prerequisiteSearch.value
+                .trim()
+                .toLowerCase();
+            let visibleCount = 0;
+            let selectedCount = 0;
+            prerequisiteOptions.forEach((option) => {
+                const checkbox = option.querySelector("input");
+                const matches = option.textContent
+                    .toLowerCase()
+                    .includes(query);
+                option.hidden = !matches;
+                if (matches) {
+                    visibleCount++;
+                }
+                if (checkbox.checked) {
+                    selectedCount++;
+                }
+            });
+            noResults.hidden = visibleCount > 0;
+            prerequisiteCount.textContent = selectedCount
+                ? `${selectedCount} prerequisite${selectedCount === 1 ? "" : "s"} selected.`
+                : "No prerequisites selected.";
+        }
+
+        function resetPrerequisites() {
+            prerequisiteOptions.forEach((option) => {
+                const checkbox = option.querySelector("input");
+                checkbox.checked = false;
+                checkbox.disabled = true;
+                option.hidden = false;
+            });
+            prerequisiteSearch.value = "";
+            prerequisiteSearch.disabled = true;
+            clearButton.disabled = true;
+            noResults.hidden = true;
+            prerequisiteCount.textContent =
+                "Select a course to choose its prerequisites.";
+        }
+        courseSelect.addEventListener("change", () => {
+            const selectedCourse = courseSelect.value;
+
+            prerequisiteOptions.forEach((option) => {
+                const checkbox = option.querySelector("input");
+                const isSameCourse =
+                    checkbox.value === selectedCourse;
+                checkbox.checked = false;
+                checkbox.disabled = isSameCourse;
+                option.hidden = isSameCourse;
+            });
+            prerequisiteSearch.value = "";
+            prerequisiteSearch.disabled = false;
+            clearButton.disabled = false;
+            updatePrerequisitePicker();
+        });
+        prerequisiteSearch.addEventListener(
+            "input",
+            updatePrerequisitePicker
+        );
+        prerequisiteOptions.forEach((option) => {
+            option.querySelector("input").addEventListener(
+                "change",
+                updatePrerequisitePicker
+            );
+        });
+        clearButton.addEventListener("click", () => {
+            prerequisiteOptions.forEach((option) => {
+                const checkbox = option.querySelector("input");
+                checkbox.checked = false;
+            });
+            updatePrerequisitePicker();
+        });
+        resetPrerequisites();
+    </script>
+</body>
+</html>

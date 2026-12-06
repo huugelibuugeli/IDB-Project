@@ -848,3 +848,45 @@ BEGIN
 END //
 
 DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE instructor_remove_student(
+    IN instructor_id_input INT,
+    IN student_id_input INT,
+    IN section_id_input INT
+)
+BEGIN
+    DECLARE instructor_assigned INT DEFAULT 0;
+    DECLARE enrollment_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO instructor_assigned
+    FROM teaches
+    WHERE instructor_id = instructor_id_input
+      AND section_id = section_id_input;
+
+    IF instructor_assigned = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'You are not assigned to teach this section';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO enrollment_exists
+    FROM takes
+    WHERE student_id = student_id_input
+      AND section_id = section_id_input;
+
+    IF enrollment_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Student is not enrolled in this section';
+    END IF;
+
+    DELETE FROM takes
+    WHERE student_id = student_id_input
+      AND section_id = section_id_input;
+
+END //
+
+DELIMITER ;

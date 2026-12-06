@@ -783,7 +783,7 @@ def instructor_section():
         for row in cursor.fetchall():
             students_by_section[str(row[0])].append(
                 {
-                    "value": str(row[1]),
+                    "student_id": str(row[1]),
                     "label": f"{row[2]} {row[3]} (ID: {row[1]})",
                 }
             )
@@ -796,6 +796,40 @@ def instructor_section():
     finally:
         config.dbserver.rollback()
         cursor.close()
+
+@app.route("/remove_student_from_section", methods=["POST"])
+def remove_student_from_section():
+    user_id = session.get("id")
+
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+    cursor = config.dbserver.cursor()
+
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if role != "instructor":
+            abort(403)
+        student_id = request.form.get("student_id")
+        section_id = request.form.get("section_id")
+        if not student_id or not section_id:
+            flash("Missing student or section information.", "error")
+            return redirect(url_for("instructor_section"))
+        cursor.callproc(
+            "instructor_remove_student",
+            (user_id, student_id, section_id)
+        )
+        config.dbserver.commit()
+        flash("Student successfully removed from section.", "success")
+    except Exception as e:
+        config.dbserver.rollback()
+        print("Error removing student from section:", e)
+        flash(f"Unable to remove student from section: {e}", "error")
+    finally:
+        cursor.close()
+    return redirect(url_for("instructor_section"))
 
 
 def get_student_section_list(
@@ -3029,6 +3063,171 @@ def admin_time_slot_remove():
             config.dbserver.rollback()
         cursor.close()
 
+
+def get_instructor_prerequisite_data(cursor, instructor_id):
+    cursor.execute(
+        """
+        SELECT department_name
+        FROM instructor
+        WHERE instructor_id = %s
+        """,
+        (instructor_id,)
+    )
+    instructor = cursor.fetchone()
+    if instructor is None:
+        abort(403)
+    department_name = instructor[0]
+    cursor.execute(
+        """
+        SELECT course_id, title
+        FROM course
+        WHERE department_name = %s
+        ORDER BY course_id
+        """,
+        (department_name,)
+    )
+    courses = [
+        {
+            "value": row[0],
+            "label": f"{row[0]} - {row[1]}"
+        }
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT course_id, title
+        FROM course
+        ORDER BY course_id
+        """
+    )
+    available_prerequisites = [
+        {
+            "value": row[0],
+            "label": f"{row[0]} - {row[1]}"
+        }
+        for row in cursor.fetchall()
+    ]
+    cursor.execute(
+        """
+        SELECT course_id, prereq_id
+        FROM prereq
+        """
+    )
+    prerequisites = {}
+    for row in cursor.fetchall():
+        prerequisites.setdefault(row[0], []).append(row[1])
+    return (
+        department_name,
+        courses,
+        available_prerequisites,
+        prerequisites
+    )
+
+@app.route("/instructor_prerequisites", methods=["GET", "POST"])
+def instructor_prerequisites():
+    user_id = session.get("id")
+    if not session.get("loggedin") or user_id is None:
+        return redirect(url_for("login"))
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        role = get_user_role(cursor, user_id)
+        if role is None:
+            session.clear()
+            return redirect(url_for("login"))
+        if role != "instructor":
+            abort(403)
+        if request.method == "POST":
+            course_id = request.form.get(
+                "course_id", ""
+            ).strip()
+            prerequisite_ids = list(
+                dict.fromkeys(
+                    value.strip()
+                    for value in request.form.getlist("prerequisites")
+                    if value.strip()
+                )
+            )
+
+            cursor.execute(
+                """
+                SELECT 1
+                FROM course AS c
+                JOIN instructor AS i
+                    ON i.department_name = c.department_name
+                WHERE c.course_id = %s
+                  AND i.instructor_id = %s
+                """,
+                (course_id, user_id)
+            )
+            if not cursor.fetchone():
+                abort(403)
+            if course_id in prerequisite_ids:
+                flash(
+                    "A course cannot be its own prerequisite.",
+                    "error"
+                )
+                return redirect(url_for("instructor_prerequisites"))
+            if prerequisite_ids:
+                placeholders = ", ".join(
+                    ["%s"] * len(prerequisite_ids)
+                )
+                cursor.execute(
+                    f"""
+                    SELECT course_id
+                    FROM course
+                    WHERE course_id IN ({placeholders})
+                    """,
+                    tuple(prerequisite_ids)
+                )
+                existing_ids = {
+                    row[0] for row in cursor.fetchall()
+                }
+                if existing_ids != set(prerequisite_ids):
+                    flash(
+                        "Select only existing courses.",
+                        "error"
+                    )
+                    return redirect(url_for("instructor_prerequisites"))
+            cursor.execute(
+                """
+                DELETE FROM prereq
+                WHERE course_id = %s
+                """,
+                (course_id,)
+            )
+            for prerequisite_id in prerequisite_ids:
+                cursor.execute(
+                    """
+                    INSERT INTO prereq (course_id, prereq_id)
+                    VALUES (%s, %s)
+                    """,
+                    (course_id, prerequisite_id)
+                )
+            config.dbserver.commit()
+            committed = True
+            flash(
+                "Course prerequisites updated successfully.",
+                "success"
+            )
+            return redirect(url_for("instructor_prerequisites"))
+        (
+            department_name,
+            courses,
+            available_prerequisites,
+            prerequisites
+        ) = get_instructor_prerequisite_data(cursor, user_id)
+        return render_template(
+            "instructor/instructor_prerequisites.html",
+            department_name=department_name,
+            courses=courses,
+            available_prerequisites=available_prerequisites,
+            prerequisites=prerequisites
+        )
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
 
 if __name__ == "__main__":
     app.run()

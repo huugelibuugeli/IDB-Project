@@ -153,6 +153,26 @@
                 padding: 22px;
             }
         }
+
+        .status-message {
+            padding: 12px 14px;
+            border-radius: 5px;
+            margin-bottom: 18px;
+            font-size: 14px;
+        }
+
+        .status-error {
+            color: #9f1d20;
+            background: #fff1f0;
+            border: 1px solid #f1b8b5;
+        }
+
+        .status-success {
+            color: #1d5e36;
+            background: #edf8f0;
+            border: 1px solid #b7dfc3;
+        }
+
     </style>
 </head>
 
@@ -169,11 +189,20 @@
     <main>
         <h1 class="page-heading">Section Information</h1>
 
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <p class="status-message status-{{ category }}" role="status">
+                    {{ message }}
+                </p>
+            {% endfor %}
+        {% endwith %}
+
         <section
             class="content-card"
             aria-labelledby="sections-heading"
             id="section-data"
             data-students-by-section='{{ students_by_section | default({}, true) | tojson | forceescape }}'
+            data-remove-url="{{ url_for('remove_student_from_section') }}"
         >
             <h2 id="sections-heading">Your Sections and Rosters</h2>
             <p class="field-help">Choose a year, then a section you are teaching or have taught to view its roster.</p>
@@ -210,6 +239,7 @@
                         <thead>
                             <tr>
                                 <th scope="col">Student Name</th>
+                                <th scope="col">Action</th>
                             </tr>
                         </thead>
                         <tbody id="student-rows"></tbody>
@@ -277,7 +307,32 @@
                 const row = document.createElement("tr");
                 const nameCell = document.createElement("td");
                 nameCell.textContent = student.label;
+                const actionCell = document.createElement("td");
+                const removeForm = document.createElement("form");
+                removeForm.method = "POST";
+                removeForm.action = sectionData.dataset.removeUrl;
+                const studentInput = document.createElement("input");
+                studentInput.type = "hidden";
+                studentInput.name = "student_id";
+                studentInput.value = student.student_id;
+                const sectionInput = document.createElement("input");
+                sectionInput.type = "hidden";
+                sectionInput.name = "section_id";
+                sectionInput.value = sectionSelect.value;
+                const removeButton = document.createElement("button");
+                removeButton.type = "submit";
+                removeButton.textContent = "Remove";
+                removeForm.addEventListener("submit", (event) => {
+                    if (!confirm("Are you sure you want to remove this student from the section?")) {
+                        event.preventDefault();
+                    }
+                });
+                removeForm.appendChild(studentInput);
+                removeForm.appendChild(sectionInput);
+                removeForm.appendChild(removeButton);
+                actionCell.appendChild(removeForm);
                 row.appendChild(nameCell);
+                row.appendChild(actionCell);
                 studentRows.appendChild(row);
             });
 
