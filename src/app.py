@@ -271,6 +271,13 @@ def login():
     finally:
         cursor.close()
 
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    flash("You have been logged out successfully.", "success")
+    return redirect(url_for("login"))
+
 @app.route("/home", methods=["GET"])
 def home():
     user_id = session.get("id")
