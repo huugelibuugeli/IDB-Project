@@ -502,6 +502,108 @@
             </form>
         </section>
 
+        <section class="form-card" aria-labelledby="update-course-heading">
+            <h2 id="update-course-heading">Update Course</h2>
+            <form action="{{ url_for('admin_course') }}" method="POST">
+                <input type="hidden" name="course_action" value="update">
+                <div class="form-group">
+                    <label for="course-to-update">Select Course</label>
+                    <select id="course-to-update" name="course_id" required>
+                        <option value="" selected disabled>Select a course to update</option>
+                        {% for course in courses %}
+                            <option
+                                value="{{ course.value }}"
+                                data-title="{{ course.title }}"
+                                data-credits="{{ course.credits }}"
+                                data-department="{{ course.department }}"
+                                data-prerequisites="{{ course.prerequisites | join(',') }}"
+                            >
+                                {{ course.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="update-title">Course Title</label>
+                    <input
+                        type="text"
+                        id="update-title"
+                        name="title"
+                        maxlength="30"
+                        required
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="update-credits">Credits</label>
+                    <input
+                        type="number"
+                        id="update-credits"
+                        name="credits"
+                        min="1"
+                        max="99"
+                        step="1"
+                        required
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="update-department">Department</label>
+                    <select id="update-department" name="department" required>
+                        <option value="" selected disabled>Select a department</option>
+                        {% for department in departments %}
+                            <option value="{{ department.value }}">
+                                {{ department.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <fieldset class="form-group prerequisite-picker">
+                    <legend>Prerequisites (optional)</legend>
+                    <label for="update-prerequisite-search">
+                        Search existing courses
+                    </label>
+                    <input
+                        type="search"
+                        id="update-prerequisite-search"
+                        autocomplete="off"
+                    >
+                    <div class="prerequisite-list"
+                        role="group"
+                        aria-label="Course prerequisites">
+                        {% for course in prerequisite_courses %}
+                            <label class="prerequisite-option">
+                                <input
+                                    type="checkbox"
+                                    name="update_prerequisites"
+                                    value="{{ course.value }}"
+                                >
+                                <span>{{ course.label }}</span>
+                            </label>
+                        {% else %}
+                            <p class="prerequisite-empty">
+                                No courses are available yet.
+                            </p>
+                        {% endfor %}
+                        <p class="prerequisite-empty"
+                        id="update-prerequisite-no-results"
+                        hidden>
+                            No courses match your search.
+                        </p>
+                    </div>
+                    <p class="field-help" id="update-prerequisite-count"
+                    aria-live="polite">
+                        Select a course to see its prerequisites.
+                    </p>
+                    <button
+                        class="secondary-button"
+                        type="button"
+                        id="clear-update-prerequisites">
+                        Clear selection
+                    </button>
+                </fieldset>
+                <button type="submit">Update Course</button>
+            </form>
+        </section>
+
         <section class="form-card" aria-labelledby="remove-course-heading">
             <h2 id="remove-course-heading">Remove Course</h2>
             <form action="{{ url_for('admin_course') }}" method="POST">
@@ -568,6 +670,141 @@
             updatePrerequisitePicker();
         });
         updatePrerequisitePicker();
+
+        const courseToUpdate = document.getElementById("course-to-update");
+        const updateTitle = document.getElementById("update-title");
+        const updateCredits = document.getElementById("update-credits");
+        const updateDepartment = document.getElementById("update-department");
+
+        const updatePrerequisiteSearch = document.getElementById(
+            "update-prerequisite-search"
+        );
+
+        const updatePrerequisiteOptions = Array.from(
+            document.querySelectorAll(
+                'input[name="update_prerequisites"]'
+            )
+        )
+
+        const updatePrerequisiteCount = document.getElementById(
+            "update-prerequisite-count"
+        );
+
+        const updateNoResults = document.getElementById(
+            "update-prerequisite-no-results"
+        );
+
+        const clearUpdatePrerequisites = document.getElementById(
+            "clear-update-prerequisites"
+        );
+
+        // Populate the form when a course is selected.
+        courseToUpdate.addEventListener("change", () => {
+            const selectedOption =
+                courseToUpdate.options[courseToUpdate.selectedIndex];
+
+            updateTitle.value = selectedOption.dataset.title;
+            updateCredits.value = selectedOption.dataset.credits;
+            updateDepartment.value = selectedOption.dataset.department;
+
+            const existingPrerequisites =
+                selectedOption.dataset.prerequisites
+                    ? selectedOption.dataset.prerequisites.split(",")
+                    : [];
+
+            updatePrerequisiteOptions.forEach((checkbox) => {
+                checkbox.checked = existingPrerequisites.includes(
+                    checkbox.value
+                );
+
+                // Prevent a course from being its own prerequisite.
+                const option = checkbox.closest(".prerequisite-option");
+                option.hidden = checkbox.value === courseToUpdate.value;
+            });
+
+            updatePrerequisiteSearch.value = "";
+            updatePrerequisiteSearch.disabled = false;
+
+            updatePrerequisiteOptions.forEach((checkbox) => {
+                if (checkbox.value === courseToUpdate.value) {
+                    checkbox.checked = false;
+                }
+            });
+
+            updatePrerequisitePicker();
+        });
+
+        // Search and count update prerequisites.
+        function updateCoursePrerequisitePicker() {
+            const query = updatePrerequisiteSearch.value
+                .trim()
+                .toLowerCase();
+
+            let visibleCount = 0;
+            let selectedCount = 0;
+
+            updatePrerequisiteOptions.forEach((checkbox) => {
+                const option = checkbox.closest(".prerequisite-option");
+
+                if (checkbox.value === courseToUpdate.value) {
+                    option.hidden = true;
+                    return;
+                }
+
+                const matches = option.textContent
+                    .toLowerCase()
+                    .includes(query);
+
+                option.hidden = !matches;
+
+                if (matches) {
+                    visibleCount++;
+                }
+
+                if (checkbox.checked) {
+                    selectedCount++;
+                }
+            });
+
+            updateNoResults.hidden = visibleCount > 0;
+
+            updatePrerequisiteCount.textContent =
+                `${selectedCount} prerequisite${selectedCount === 1 ? "" : "s"} selected.`;
+        }
+
+        updatePrerequisiteSearch.addEventListener(
+            "input",
+            updateCoursePrerequisitePicker
+        );
+
+        updatePrerequisiteOptions.forEach((checkbox) => {
+            checkbox.addEventListener(
+                "change",
+                updateCoursePrerequisitePicker
+            );
+        });
+
+        // Clear selected prerequisites.
+        clearUpdatePrerequisites.addEventListener("click", () => {
+            updatePrerequisiteOptions.forEach((checkbox) => {
+                checkbox.checked = false;
+            });
+
+            updatePrerequisitePicker();
+        });
+
+        // Start with an empty update form.
+        updateTitle.value = "";
+        updateCredits.value = "";
+        updateDepartment.value = "";
+        updatePrerequisiteSearch.disabled = true;
+        updatePrerequisiteSearch.value = "";
+        updatePrerequisiteOptions.forEach((checkbox) => {
+            checkbox.checked = false;
+        });
+        updatePrerequisiteCount.textContent =
+            "Select a course to see its prerequisites.";
+
     </script>
 </body>
 </html>

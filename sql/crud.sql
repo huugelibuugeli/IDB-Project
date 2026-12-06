@@ -450,3 +450,44 @@ BEGIN
 DELETE FROM time_slot WHERE time_slot_id = time_slot_id;
 
 END //
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_section(
+    IN p_section_id INT,
+    IN p_course_id VARCHAR(8),
+    IN p_semester VARCHAR(30),
+    IN p_year INT,
+    IN p_time_slot_id INT
+)
+BEGIN
+    DECLARE section_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO section_exists
+    FROM section
+    WHERE section_id = p_section_id;
+
+    IF section_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Section does not exist';
+    END IF;
+
+    IF p_course_id IS NULL OR p_course_id = ''
+       OR p_semester IS NULL OR p_semester = ''
+       OR p_year IS NULL OR p_year < 1900 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Invalid section information';
+    END IF;
+
+    UPDATE section
+    SET course_id = p_course_id,
+        semester = p_semester,
+        year = p_year,
+        time_slot_id = p_time_slot_id
+    WHERE section_id = p_section_id;
+
+END //
+
+DELIMITER ;

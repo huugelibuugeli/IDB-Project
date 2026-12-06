@@ -237,6 +237,94 @@
                 <button type="submit">Add Section</button>
             </form>
         </section>
+        
+        <section class="form-card" aria-labelledby="update-section-heading">
+            <h2 id="update-section-heading">Update Section</h2>
+
+            <form action="{{ url_for('admin_section_update') }}" method="POST">
+
+                <div class="form-group">
+                    <label for="update-section-id">Select Section</label>
+                    <select id="update-section-id" name="section_id" required>
+                        <option value="" selected disabled>Select a section to update</option>
+                        {% for section in sections %}
+                            <option
+                                value="{{ section.value }}"
+                                data-course="{{ section.course_id }}"
+                                data-semester="{{ section.semester }}"
+                                data-year="{{ section.year }}"
+                                data-time-slot="{{ section.time_slot_id }}"
+                                data-instructor="{{ section.instructor_id }}"
+                            >
+                                {{ section.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-course">Course</label>
+                    <select id="update-course" name="course_id" required>
+                        <option value="" disabled>Select a course</option>
+                        {% for course in available_courses %}
+                            <option value="{{ course.value }}">
+                                {{ course.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-semester">Semester</label>
+                    <select id="update-semester" name="semester" required>
+                        <option value="" disabled>Select a semester</option>
+                        <option value="Fall">Fall</option>
+                        <option value="Spring">Spring</option>
+                        <option value="Summer">Summer</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-year">Year</label>
+                    <input
+                        type="number"
+                        id="update-year"
+                        name="year"
+                        min="1900"
+                        max="9999"
+                        step="1"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="update-time-slot">Time Slot</label>
+                    <select id="update-time-slot" name="time_slot_id" required>
+                        <option value="" disabled>Select a time slot</option>
+                        {% for time_slot in time_slots %}
+                            <option value="{{ time_slot.value }}">
+                                {{ time_slot.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-instructor">Instructor</label>
+                    <select id="update-instructor" name="instructor_id" required>
+                        <option value="" disabled>Select an instructor</option>
+                        {% for instructor in instructors %}
+                            <option value="{{ instructor.value }}">
+                                {{ instructor.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="submit">Update Section</button>
+
+            </form>
+        </section>
 
         <section class="form-card" aria-labelledby="drop-section-heading">
             <h2 id="drop-section-heading">Drop Section</h2>
@@ -260,6 +348,37 @@
     <footer>
         The Unofficial Kent State University Portal
     </footer>
+
+    <script>
+    document.addEventListener("DOMContentLoaded", function () {
+
+        const sectionSelect = document.getElementById("update-section-id");
+
+        sectionSelect.addEventListener("change", function () {
+
+            const selected = this.options[this.selectedIndex];
+
+            if (!selected.value) {
+                return;
+            }
+
+            document.getElementById("update-course").value =
+                selected.dataset.course;
+
+            document.getElementById("update-semester").value =
+                selected.dataset.semester;
+
+            document.getElementById("update-year").value =
+                selected.dataset.year;
+
+            document.getElementById("update-time-slot").value =
+                selected.dataset.timeSlot;
+
+            document.getElementById("update-instructor").value =
+                selected.dataset.instructor;
+        });
+    });
+</script>
 
 </body>
 </html>

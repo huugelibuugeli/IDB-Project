@@ -1025,7 +1025,7 @@ def student_drop():
 def get_admin_course_data(cursor):
     cursor.execute(
         """
-        SELECT course_id, title, credits
+        SELECT course_id, title, credits, department_name
         FROM course
         ORDER BY course_id
         """
@@ -1034,10 +1034,32 @@ def get_admin_course_data(cursor):
         {
             "value": row[0],
             "title": row[1],
+            "credits": row[2],
+            "department": row[3],
             "label": f"{row[0]} - {row[1]} ({row[2]} credits)",
+            "prerequisites": [],
         }
         for row in cursor.fetchall()
     ]
+
+    cursor.execute(
+        """
+        SELECT course_id, prereq_id
+        FROM prereq
+        ORDER BY course_id, prereq_id
+        """
+    )
+
+    prerequisites_by_course = {}
+    for row in cursor.fetchall():
+        prerequisites_by_course.setdefault(row[0], []).append(row[1])
+
+    for course in courses:
+        course["prerequisites"] = prerequisites_by_course.get(
+            course["value"], []
+        )
+
+
     cursor.execute(
         """
         SELECT course_id, title
@@ -1332,6 +1354,91 @@ def admin_course():
                     (course_id, prerequisite_id),
                 )
             success_message = "Course added successfully."
+        elif action == "update":
+            course_id = request.form.get("course_id", "").strip()
+            title = request.form.get("title", "").strip()
+            department = request.form.get("department", "").strip()
+            
+            prerequisite_ids = list(
+                dict.fromkeys(
+                    value.strip()
+                    for value in request.form.getlist("update_prerequisites")
+                    if value.strip()
+                )
+            )
+            try:
+                credits = int(request.form.get("credits", "").strip())
+            except ValueError:
+                flash("Credits must be a whole number.", "error")
+                return redirect(url_for("admin_course"))
+            if not course_id:
+                flash("Select a course to update.", "error")
+                return redirect(url_for("admin_course"))
+            if not title or len(title) > 30:
+                flash("Enter a course title between 1 and 30 characters.", "error")
+                return redirect(url_for("admin_course"))
+            if credits < 1 or credits > 99:
+                flash("Credits must be between 1 and 99.", "error")
+                return redirect(url_for("admin_course"))
+            cursor.execute(
+                "SELECT 1 FROM course WHERE course_id = %s",
+                (course_id,),
+            )
+            if not cursor.fetchone():
+                flash("That course does not exist.", "error")
+                return redirect(url_for("admin_course"))
+            cursor.execute(
+                "SELECT 1 FROM department WHERE department_name = %s",
+                (department,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid department.", "error")
+                return redirect(url_for("admin_course"))
+            if course_id in prerequisite_ids:
+                flash("A course cannot be its own prerequisite.", "error")
+                return redirect(url_for("admin_course"))
+            if prerequisite_ids:
+                placeholders = ", ".join("%s" for _ in prerequisite_ids)
+                cursor.execute(
+                    f"""
+                    SELECT course_id
+                    FROM course
+                    WHERE course_id IN ({placeholders})
+                    """,
+                    tuple(prerequisite_ids),
+                )
+                found_prerequisites = {
+                    row[0] for row in cursor.fetchall()
+                }
+                if found_prerequisites != set(prerequisite_ids):
+                    flash(
+                        "Select only existing prerequisite courses.",
+                        "error",
+                    )
+                    return redirect(url_for("admin_course"))
+            cursor.execute(
+                """
+                UPDATE course
+                SET title = %s,
+                    credits = %s,
+                    department_name = %s
+                WHERE course_id = %s
+                """,
+                (title, credits, department, course_id),
+            )
+            cursor.execute(
+                "DELETE FROM prereq WHERE course_id = %s",
+                (course_id,),
+            )
+            for prerequisite_id in prerequisite_ids:
+                cursor.execute(
+                    """
+                    INSERT INTO prereq (course_id, prereq_id)
+                    VALUES (%s, %s)
+                    """,
+                    (course_id, prerequisite_id),
+                )
+            success_message = "Course updated successfully."
         elif action == "remove":
             course_id = request.form.get("course_id", "").strip()
             if not course_id:
@@ -2076,18 +2183,34 @@ def get_admin_section_data(cursor):
         }
         for row in instructors
     ]
-    section_rows = fetch_procedure_rows(cursor, "get_sections")
+    cursor.execute(
+        """
+        SELECT s.section_id, s.course_id, s.semester, s.year,
+            s.time_slot_id, t.instructor_id
+        FROM section AS s
+        LEFT JOIN teaches AS t ON t.section_id = s.section_id
+        ORDER BY s.section_id
+        """
+    )
+
+    section_rows = cursor.fetchall()
+
     sections = [
         {
             "value": str(row[0]),
             "label": (
                 f"{row[1]} ({row[2]} {row[3]}, Section {row[0]})"
                 + (
-                    f" - {time_slots[int(row[4])]}"
+                    f" - {time_slots[int(row[4])]} "
                     if row[4] is not None and int(row[4]) in time_slots
                     else ""
                 )
             ),
+            "course_id": row[1],
+            "semester": row[2],
+            "year": row[3],
+            "time_slot_id": str(row[4]) if row[4] is not None else "",
+            "instructor_id": str(row[5]) if row[5] is not None else "",
         }
         for row in section_rows
     ]
@@ -2175,6 +2298,111 @@ def admin_section_add():
         committed = True
         flash("Section added and instructor assigned successfully.", "success")
         return redirect(url_for("admin_sections"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
+@app.route("/admin/sections/update", methods=["POST"])
+def admin_section_update():
+    cursor = config.dbserver.cursor()
+    committed = False
+
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+
+        # Collect form information
+        try:
+            section_id = int(request.form.get("section_id", "").strip())
+            year = int(request.form.get("year", "").strip())
+            time_slot_id = int(request.form.get("time_slot_id", "").strip())
+            instructor_id = int(request.form.get("instructor_id", "").strip())
+        except (ValueError, AttributeError):
+            flash("Select a valid section, year, and time slot.", "error")
+            return redirect(url_for("admin_sections"))
+
+        course_id = request.form.get("course_id", "").strip()
+        semester = request.form.get("semester", "").strip()
+
+        # Validate information
+        if not course_id:
+            flash("Select a valid course.", "error")
+            return redirect(url_for("admin_sections"))
+
+        if semester not in {"Fall", "Spring", "Summer"}:
+            flash("Select a valid semester.", "error")
+            return redirect(url_for("admin_sections"))
+
+        if year < 1900 or year > 9999:
+            flash("Enter a year between 1900 and 9999.", "error")
+            return redirect(url_for("admin_sections"))
+
+        # Verify section exists
+        cursor.execute(
+            "SELECT 1 FROM section WHERE section_id = %s",
+            (section_id,)
+        )
+        if not cursor.fetchone():
+            flash("Select a valid section.", "error")
+            return redirect(url_for("admin_sections"))
+
+        # Verify course exists
+        cursor.execute(
+            "SELECT 1 FROM course WHERE course_id = %s",
+            (course_id,)
+        )
+        if not cursor.fetchone():
+            flash("Select a valid course.", "error")
+            return redirect(url_for("admin_sections"))
+
+        # Verify time slot exists
+        cursor.execute(
+            "SELECT 1 FROM time_slot WHERE time_slot_id = %s",
+            (time_slot_id,)
+        )
+        if not cursor.fetchone():
+            flash("Select a valid time slot.", "error")
+            return redirect(url_for("admin_sections"))
+        # Verify instructor exists
+        cursor.execute(
+            "SELECT 1 FROM instructor WHERE instructor_id = %s",
+            (instructor_id,)
+        )
+        if not cursor.fetchone():
+            flash("Select a valid instructor.", "error")
+            return redirect(url_for("admin_sections"))
+        # Execute stored procedure
+        cursor.callproc(
+            "update_section",
+            (section_id, course_id, semester, year, time_slot_id)
+        )
+
+        drain_procedure_results(cursor)
+
+        # Remove previous instructor assignment
+        cursor.execute(
+            "DELETE FROM teaches WHERE section_id = %s",
+            (section_id,)
+        )
+        # Assign the newly selected instructor
+        cursor.execute(
+            "INSERT INTO teaches (instructor_id, section_id) VALUES (%s, %s)",
+            (instructor_id, section_id)
+        )
+
+        config.dbserver.commit()
+        committed = True
+
+        flash("Section updated successfully.", "success")
+        return redirect(url_for("admin_sections"))
+
+    except Exception as e:
+        flash(f"Error updating section: {str(e)}", "error")
+        return redirect(url_for("admin_sections"))
+
     finally:
         if not committed:
             config.dbserver.rollback()
