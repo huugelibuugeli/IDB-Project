@@ -311,8 +311,8 @@
 
                 <div class="form-group">
                     <label for="update-instructor">Instructor</label>
-                    <select id="update-instructor" name="instructor_id" required>
-                        <option value="" disabled>Select an instructor</option>
+                    <select id="update-instructor" name="instructor_id">
+                        <option value="">No Instructor Assigned</option>
                         {% for instructor in instructors %}
                             <option value="{{ instructor.value }}">
                                 {{ instructor.label }}

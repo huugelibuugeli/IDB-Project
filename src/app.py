@@ -1519,9 +1519,12 @@ def get_admin_classroom_data(cursor):
     )
     classrooms = [
         {
-            "value": str(row[0]),
-            "label": f"Room {row[1]} - Capacity {row[2]}",
+            "value": row[0],
+            "room_number": row[1],
             "building_value": str(row[3]),
+            "capacity": row[2],
+            "building_name": row[4],
+            "label": f"{row[4]} - Room {row[1]}"
         }
         for row in cursor.fetchall()
     ]
@@ -1601,6 +1604,81 @@ def admin_classroom():
             )
             drain_procedure_results(cursor)
             success_message = "Classroom added successfully."
+        elif action == "update":
+            try:
+                classroom_id = int(
+                    request.form.get("classroom_id", "").strip()
+                )
+                room_number = int(
+                    request.form.get("room_number", "").strip()
+                )
+                capacity = int(
+                    request.form.get("capacity", "").strip()
+                )
+                building_id = int(
+                    request.form.get("building_id", "").strip()
+                )
+            except (ValueError, AttributeError):
+                flash(
+                    "Select a classroom and enter valid room information.",
+                    "error",
+                )
+                return redirect(url_for("admin_classroom"))
+
+            if room_number < 1:
+                flash("Room number must be positive.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            if capacity < 1 or capacity > 9999:
+                flash(
+                    "Capacity must be between 1 and 9999.",
+                    "error",
+                )
+                return redirect(url_for("admin_classroom"))
+
+            # Verify classroom exists
+            cursor.execute(
+                "SELECT 1 FROM classroom WHERE classroom_id = %s",
+                (classroom_id,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid classroom.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            # Verify building exists
+            cursor.execute(
+                "SELECT 1 FROM building WHERE building_id = %s",
+                (building_id,),
+            )
+            if not cursor.fetchone():
+                flash("Select a valid building.", "error")
+                return redirect(url_for("admin_classroom"))
+
+            # Check for duplicate room number in the same building
+            cursor.execute(
+                """
+                SELECT 1 FROM classroom
+                WHERE room_number = %s
+                  AND building_id = %s
+                  AND classroom_id <> %s
+                """,
+                (room_number, building_id, classroom_id),
+            )
+            if cursor.fetchone():
+                flash(
+                    "That room number already exists in this building.",
+                    "error",
+                )
+                return redirect(url_for("admin_classroom"))
+
+            # Execute stored procedure
+            cursor.callproc(
+                "update_classroom",
+                (classroom_id, room_number, building_id, capacity),
+            )
+            drain_procedure_results(cursor)
+
+            success_message = "Classroom updated successfully."
         elif action == "remove":
             try:
                 classroom_id = int(
@@ -1652,7 +1730,8 @@ def get_admin_department_data(cursor):
     ]
     cursor.execute(
         """
-        SELECT d.department_name, d.budget, b.building_name
+        SELECT d.department_name, d.budget, d.building_id,
+            b.building_name
         FROM department AS d
         JOIN building AS b ON b.building_id = d.building_id
         ORDER BY d.department_name
@@ -1661,7 +1740,10 @@ def get_admin_department_data(cursor):
     departments = [
         {
             "value": row[0],
-            "label": f"{row[0]} - {row[2]} (Budget: {row[1]})",
+            "label": f"{row[0]} - {row[3]} (Budget: {row[1]})",
+            "department_name": row[0],
+            "budget": row[1],
+            "building_value": str(row[2]),
         }
         for row in cursor.fetchall()
     ]
@@ -1809,6 +1891,71 @@ def admin_department_add():
         cursor.close()
 
 
+@app.route("/admin/departments/update", methods=["POST"])
+def admin_department_update():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        old_department_name = request.form.get(
+            "old_department_name", ""
+        ).strip()
+        new_department_name = request.form.get(
+            "department_name", ""
+        ).strip()
+        budget_value = request.form.get("budget", "").strip()
+        building_value = request.form.get("building_id", "").strip()
+        if not old_department_name:
+            flash("Select a department to update.", "error")
+            return redirect(url_for("admin_departments"))
+        if not new_department_name or len(new_department_name) > 30:
+            flash(
+                "Department name must be between 1 and 30 characters.",
+                "error"
+            )
+            return redirect(url_for("admin_departments"))
+        try:
+            budget = Decimal(budget_value)
+            building_id = int(building_value)
+        except (InvalidOperation, ValueError):
+            flash("Enter a valid budget and select a building.", "error")
+            return redirect(url_for("admin_departments"))
+        if (
+            not budget.is_finite()
+            or budget <= 0
+            or budget > Decimal("9999999999.99")
+            or budget.as_tuple().exponent < -2
+        ):
+            flash(
+                "Budget must be positive and have no more than two decimals.",
+                "error"
+            )
+            return redirect(url_for("admin_departments"))
+        cursor.execute(
+            "CALL update_department(%s, %s, %s, %s)",
+            (
+                old_department_name,
+                new_department_name,
+                budget,
+                building_id
+            )
+        )
+        config.dbserver.commit()
+        committed = True
+        flash("Department updated successfully.", "success")
+        return redirect(url_for("admin_departments"))
+    except Exception as error:
+        flash(str(error), "error")
+        return redirect(url_for("admin_departments"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+
+        cursor.close()
+
+
 @app.route("/admin/departments/remove", methods=["POST"])
 def admin_department_remove():
     cursor = config.dbserver.cursor()
@@ -1862,6 +2009,10 @@ def get_admin_instructor_data(cursor):
         {
             "value": str(row[0]),
             "label": f"{row[2]} {row[3]} (ID: {row[0]})",
+            "first_name": row[2],
+            "last_name": row[3],
+            "salary": row[4],
+            "department_name": row[5],
         }
         for row in instructors
     ]
@@ -1962,6 +2113,74 @@ def admin_instructor_add():
         cursor.close()
 
 
+@app.route("/admin/instructors/update", methods=["POST"])
+def admin_instructor_update():
+    cursor = config.dbserver.cursor()
+    committed = False
+
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            instructor_id = int(
+                request.form.get("instructor_id", "").strip()
+            )
+            salary = Decimal(
+                request.form.get("salary", "").strip()
+            )
+        except (ValueError, InvalidOperation):
+            flash("Enter a valid instructor and salary.", "error")
+            return redirect(url_for("admin_instructors"))
+        first_name = request.form.get("first_name", "").strip()
+        last_name = request.form.get("last_name", "").strip()
+        department_name = request.form.get(
+            "department_name", ""
+        ).strip()
+        if not first_name or len(first_name) > 30:
+            flash("Enter a valid first name.", "error")
+            return redirect(url_for("admin_instructors"))
+        if not last_name or len(last_name) > 30:
+            flash("Enter a valid last name.", "error")
+            return redirect(url_for("admin_instructors"))
+        if (
+            not salary.is_finite()
+            or salary <= Decimal("29000")
+            or salary > Decimal("99999999.99")
+            or salary.as_tuple().exponent < -2
+        ):
+            flash(
+                "Salary must be greater than 29000 and have at most two decimals.",
+                "error"
+            )
+            return redirect(url_for("admin_instructors"))
+        cursor.callproc(
+            "update_instructor",
+            (
+                instructor_id,
+                first_name,
+                last_name,
+                salary,
+                department_name,
+            ),
+        )
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Instructor updated successfully.", "success")
+        return redirect(url_for("admin_instructors"))
+    except Exception:
+        flash(
+            "Unable to update instructor. Check the instructor and department information.",
+            "error"
+        )
+        return redirect(url_for("admin_instructors"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
+
 @app.route("/admin/instructors/remove", methods=["POST"])
 def admin_instructor_remove():
     cursor = config.dbserver.cursor()
@@ -1995,12 +2214,18 @@ def admin_instructor_remove():
         cursor.close()
 
 
+
 def get_admin_student_data(cursor):
     students = fetch_procedure_rows(cursor, "get_students")
     student_options = [
         {
             "value": str(row[0]),
-            "label": f"{row[2]} {row[3]} (ID: {row[0]})",
+            "first_name": row[1],
+            "last_name": row[2],
+            "tot_cred": row[3],
+            "advisor_value": "" if row[4] is None else str(row[4]),
+            "department_value": row[5] or "",
+            "label": f"{row[1]} {row[2]} (ID: {row[0]})",
         }
         for row in students
     ]
@@ -2120,6 +2345,81 @@ def admin_student_add():
             config.dbserver.rollback()
         cursor.close()
 
+
+@app.route("/admin/students/update", methods=["POST"])
+def admin_student_update():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            student_id = int(request.form.get("student_id", "").strip())
+            credits = int(request.form.get("tot_cred", "").strip())
+            advisor_value = request.form.get("advisor_id", "").strip()
+            advisor_id = int(advisor_value) if advisor_value else None
+        except ValueError:
+            flash("Enter valid student information.", "error")
+            return redirect(url_for("admin_students"))
+        first_name = request.form.get("first_name", "").strip()
+        last_name = request.form.get("last_name", "").strip()
+        department_name = request.form.get("department_name", "").strip() or None
+
+        if not first_name or len(first_name) > 30:
+            flash("Enter a first name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_students"))
+        if not last_name or len(last_name) > 30:
+            flash("Enter a last name between 1 and 30 characters.", "error")
+            return redirect(url_for("admin_students"))
+        if credits < 0 or credits > 999:
+            flash("Credits must be between 0 and 999.", "error")
+            return redirect(url_for("admin_students"))
+        cursor.execute(
+            "SELECT 1 FROM student WHERE student_id = %s",
+            (student_id,)
+        )
+        if not cursor.fetchone():
+            flash("That student does not exist.", "error")
+            return redirect(url_for("admin_students"))
+        if advisor_id is not None:
+            cursor.execute(
+                "SELECT 1 FROM instructor WHERE instructor_id = %s",
+                (advisor_id,)
+            )
+            if not cursor.fetchone():
+                flash("Select a valid advisor.", "error")
+                return redirect(url_for("admin_students"))
+        if department_name is not None:
+            cursor.execute(
+                "SELECT 1 FROM department WHERE department_name = %s",
+                (department_name,)
+            )
+            if not cursor.fetchone():
+                flash("Select a valid department.", "error")
+                return redirect(url_for("admin_students"))
+        cursor.callproc(
+            "update_student",
+            (
+                student_id,
+                first_name,
+                last_name,
+                credits,
+                advisor_id,
+                department_name,
+            )
+        )
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Student updated successfully.", "success")
+        return redirect(url_for("admin_students"))
+    
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+
+        cursor.close()
 
 @app.route("/admin/students/remove", methods=["POST"])
 def admin_student_remove():
@@ -2319,7 +2619,8 @@ def admin_section_update():
             section_id = int(request.form.get("section_id", "").strip())
             year = int(request.form.get("year", "").strip())
             time_slot_id = int(request.form.get("time_slot_id", "").strip())
-            instructor_id = int(request.form.get("instructor_id", "").strip())
+            instructor_value = request.form.get("instructor_id", "").strip()
+            instructor_id = int(instructor_value) if instructor_value else None
         except (ValueError, AttributeError):
             flash("Select a valid section, year, and time slot.", "error")
             return redirect(url_for("admin_sections"))
@@ -2367,13 +2668,14 @@ def admin_section_update():
             flash("Select a valid time slot.", "error")
             return redirect(url_for("admin_sections"))
         # Verify instructor exists
-        cursor.execute(
-            "SELECT 1 FROM instructor WHERE instructor_id = %s",
-            (instructor_id,)
-        )
-        if not cursor.fetchone():
-            flash("Select a valid instructor.", "error")
-            return redirect(url_for("admin_sections"))
+        if instructor_id is not None:
+            cursor.execute(
+                "SELECT 1 FROM instructor WHERE instructor_id = %s",
+                (instructor_id,)
+            )
+            if not cursor.fetchone():
+                flash("Select a valid instructor.", "error")
+                return redirect(url_for("admin_sections"))
         # Execute stored procedure
         cursor.callproc(
             "update_section",
@@ -2388,10 +2690,11 @@ def admin_section_update():
             (section_id,)
         )
         # Assign the newly selected instructor
-        cursor.execute(
-            "INSERT INTO teaches (instructor_id, section_id) VALUES (%s, %s)",
-            (instructor_id, section_id)
-        )
+        if instructor_id is not None:
+            cursor.execute(
+                "INSERT INTO teaches (instructor_id, section_id) VALUES (%s, %s)",
+                (instructor_id, section_id)
+            )
 
         config.dbserver.commit()
         committed = True
@@ -2457,6 +2760,11 @@ def get_admin_time_slot_data(cursor):
                 f"{row[1]} {int(row[2]):02d}:{int(row[3]):02d}-"
                 f"{int(row[4]):02d}:{int(row[5]):02d} (ID: {row[0]})"
             ),
+            "day": row[1],
+            "start_hour": int(row[2]),
+            "start_minute": int(row[3]),
+            "end_hour": int(row[4]),
+            "end_minute": int(row[5]),
         }
         for row in cursor.fetchall()
     ]
@@ -2539,6 +2847,90 @@ def admin_time_slot_add():
         if not committed:
             config.dbserver.rollback()
         cursor.close()
+
+
+
+@app.route("/admin/time-slots/update", methods=["POST"])
+def admin_time_slot_update():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, "admin")
+        if response is not None:
+            return response
+        try:
+            time_slot_id = int(
+                request.form.get("time_slot_id", "").strip()
+            )
+            start_hour = int(
+                request.form.get("start_hour", "").strip()
+            )
+            start_minute = int(
+                request.form.get("start_minute", "").strip()
+            )
+            end_hour = int(
+                request.form.get("end_hour", "").strip()
+            )
+            end_minute = int(
+                request.form.get("end_minute", "").strip()
+            )
+        except ValueError:
+            flash("Enter valid whole-number time values.", "error")
+            return redirect(url_for("admin_time_slots"))
+
+        day = request.form.get("day", "").strip()
+        allowed_days = {
+            "Monday", "Tuesday", "Wednesday", "Thursday",
+            "Friday", "Saturday", "Sunday",
+        }
+        if day not in allowed_days:
+            flash("Select a valid day.", "error")
+            return redirect(url_for("admin_time_slots"))
+        if (
+            not 0 <= start_hour <= 23
+            or not 0 <= end_hour <= 23
+            or not 0 <= start_minute <= 59
+            or not 0 <= end_minute <= 59
+        ):
+            flash(
+                "Hours must be 0-23 and minutes must be 0-59.",
+                "error"
+            )
+            return redirect(url_for("admin_time_slots"))
+        if (end_hour, end_minute) <= (start_hour, start_minute):
+            flash(
+                "The end time must be later than the start time.",
+                "error"
+            )
+            return redirect(url_for("admin_time_slots"))
+        cursor.callproc(
+            "update_time_slot",
+            (
+                time_slot_id,
+                day,
+                start_hour,
+                start_minute,
+                end_hour,
+                end_minute,
+            ),
+        )
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+
+        flash("Time slot updated successfully.", "success")
+        return redirect(url_for("admin_time_slots"))
+    except Exception:
+        flash(
+            "Unable to update time slot. Verify that it exists and that all values are valid.",
+            "error"
+        )
+        return redirect(url_for("admin_time_slots"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
 
 
 @app.route("/admin/time-slots/remove", methods=["POST"])

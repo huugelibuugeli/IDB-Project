@@ -214,6 +214,71 @@
             </form>
         </section>
 
+        <section class="form-card" aria-labelledby="update-classroom-heading">
+            <h2 id="update-classroom-heading">Update Classroom</h2>
+
+            <form action="{{ url_for('admin_classroom') }}" method="POST">
+
+                <input type="hidden" name="classroom_action" value="update">
+
+                <div class="form-group">
+                    <label for="update-classroom">Select Classroom</label>
+                    <select id="update-classroom" name="classroom_id" required>
+                        <option value="" selected disabled>Select a classroom</option>
+                        {% for classroom in classrooms %}
+                            <option
+                                value="{{ classroom.value }}"
+                                data-room="{{ classroom.room_number }}"
+                                data-building="{{ classroom.building_value }}"
+                                data-capacity="{{ classroom.capacity }}"
+                            >
+                                {{ classroom.building_name }} - Room {{ classroom.room_number }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-room-number">Room Number</label>
+                    <input
+                        type="number"
+                        id="update-room-number"
+                        name="room_number"
+                        min="1"
+                        required
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="update-building">Building</label>
+                    <select id="update-building" name="building_id" required>
+                        <option value="" selected disabled>Select a building</option>
+                        {% for building in buildings %}
+                            <option value="{{ building.value }}">
+                                {{ building.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-capacity">Capacity</label>
+                    <input
+                        type="number"
+                        id="update-capacity"
+                        name="capacity"
+                        min="1"
+                        max="9999"
+                        step="1"
+                        required
+                    >
+                </div>
+
+                <button type="submit">Update Classroom</button>
+
+            </form>
+        </section>
+
         <section class="form-card" aria-labelledby="remove-classroom-heading">
             <h2 id="remove-classroom-heading">Remove Classroom</h2>
             <form action="{{ url_for('admin_classroom') }}" method="POST">
@@ -238,7 +303,7 @@
                                 data-building-id="{{ classroom.building_value }}"
                                 hidden
                             >
-                                {{ classroom.label }}
+                                {{ classroom.building_name }} - Room {{ classroom.room_number }}
                             </option>
                         {% endfor %}
                     </select>
@@ -278,6 +343,27 @@
                 : "No classrooms available for this building";
             removeClassroomSelect.disabled = !buildingId || availableCount === 0;
         });
+
+        
+        const updateClassroomSelect =
+            document.getElementById("update-classroom");
+
+        updateClassroomSelect.addEventListener("change", () => {
+            const selected =
+                updateClassroomSelect.options[
+                    updateClassroomSelect.selectedIndex
+                ];
+
+            document.getElementById("update-room-number").value =
+                selected.dataset.room;
+
+            document.getElementById("update-building").value =
+                selected.dataset.building;
+
+            document.getElementById("update-capacity").value =
+                selected.dataset.capacity;
+        });
+
     </script>
 </body>
 </html>

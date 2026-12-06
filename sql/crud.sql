@@ -203,7 +203,9 @@ DELIMITER //
 CREATE PROCEDURE get_students(
 )
 BEGIN
-SELECT * FROM student;
+SELECT student_id, first_name, last_name,
+       tot_cred, advisor_id, department_name
+FROM student;
 END //
 
 DELIMITER ;
@@ -491,3 +493,327 @@ BEGIN
 END //
 
 DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_classroom(
+    IN p_classroom_id INT,
+    IN p_room_number INT,
+    IN p_building_id INT,
+    IN p_capacity INT
+)
+BEGIN
+    DECLARE classroom_exists INT DEFAULT 0;
+    DECLARE building_exists INT DEFAULT 0;
+    DECLARE duplicate_room INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO classroom_exists
+    FROM classroom
+    WHERE classroom_id = p_classroom_id;
+
+    IF classroom_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Classroom does not exist';
+    END IF;
+
+    IF p_room_number IS NULL OR p_room_number < 1 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Room number must be positive';
+    END IF;
+
+    IF p_capacity IS NULL OR p_capacity < 1 OR p_capacity > 9999 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Capacity must be between 1 and 9999';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO building_exists
+    FROM building
+    WHERE building_id = p_building_id;
+
+    IF building_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Building does not exist';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO duplicate_room
+    FROM classroom
+    WHERE room_number = p_room_number
+      AND building_id = p_building_id
+      AND classroom_id <> p_classroom_id;
+
+    IF duplicate_room > 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'That room number already exists in this building';
+    END IF;
+
+    UPDATE classroom
+    SET room_number = p_room_number,
+        building_id = p_building_id,
+        capacity = p_capacity
+    WHERE classroom_id = p_classroom_id;
+
+END //
+
+DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_department(
+    IN p_old_department_name VARCHAR(30),
+    IN p_new_department_name VARCHAR(30),
+    IN p_budget DECIMAL(12,2),
+    IN p_building_id INT
+)
+BEGIN
+    DECLARE department_exists INT DEFAULT 0;
+    DECLARE building_exists INT DEFAULT 0;
+    DECLARE duplicate_department INT DEFAULT 0;
+    DECLARE department_referenced INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO department_exists
+    FROM department
+    WHERE department_name = p_old_department_name;
+
+    IF department_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Department does not exist';
+    END IF;
+
+    IF p_new_department_name IS NULL
+       OR TRIM(p_new_department_name) = ''
+       OR CHAR_LENGTH(p_new_department_name) > 30 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Department name must be between 1 and 30 characters';
+    END IF;
+
+    IF p_budget IS NULL OR p_budget <= 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Budget must be greater than zero';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO building_exists
+    FROM building
+    WHERE building_id = p_building_id;
+
+    IF building_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Building does not exist';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO duplicate_department
+    FROM department
+    WHERE department_name = p_new_department_name
+      AND department_name <> p_old_department_name;
+
+    IF duplicate_department > 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'That department name already exists';
+    END IF;
+
+    IF p_new_department_name <> p_old_department_name THEN
+
+        SELECT
+            (SELECT COUNT(*) FROM student
+             WHERE department_name = p_old_department_name)
+            +
+            (SELECT COUNT(*) FROM instructor
+             WHERE department_name = p_old_department_name)
+            +
+            (SELECT COUNT(*) FROM course
+             WHERE department_name = p_old_department_name)
+        INTO department_referenced;
+
+        IF department_referenced > 0 THEN
+            SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT =
+                'Cannot rename a department assigned to students, instructors, or courses';
+        END IF;
+
+    END IF;
+
+    UPDATE department
+    SET department_name = p_new_department_name,
+        budget = p_budget,
+        building_id = p_building_id
+    WHERE department_name = p_old_department_name;
+
+END //
+
+DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_time_slot(
+    IN p_time_slot_id INT,
+    IN p_day VARCHAR(10),
+    IN p_start_hour INT,
+    IN p_start_minute INT,
+    IN p_end_hour INT,
+    IN p_end_minute INT
+)
+BEGIN
+    DECLARE slot_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO slot_exists
+    FROM time_slot
+    WHERE time_slot_id = p_time_slot_id;
+
+    IF slot_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Time slot does not exist';
+    END IF;
+
+    IF p_day IS NULL OR p_day NOT IN (
+        'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+        'Friday', 'Saturday', 'Sunday'
+    ) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Invalid day selected';
+    END IF;
+
+    IF p_start_hour IS NULL OR p_start_hour < 0 OR p_start_hour > 23
+       OR p_end_hour IS NULL OR p_end_hour < 0 OR p_end_hour > 23
+       OR p_start_minute IS NULL OR p_start_minute < 0 OR p_start_minute > 59
+       OR p_end_minute IS NULL OR p_end_minute < 0 OR p_end_minute > 59 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Invalid time values';
+    END IF;
+
+    IF (p_end_hour * 60 + p_end_minute)
+       <= (p_start_hour * 60 + p_start_minute) THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'End time must be later than start time';
+    END IF;
+
+    UPDATE time_slot
+    SET day = p_day,
+        start_hour = p_start_hour,
+        start_minute = p_start_minute,
+        end_hour = p_end_hour,
+        end_minute = p_end_minute
+    WHERE time_slot_id = p_time_slot_id;
+
+END //
+
+DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_instructor(
+    IN p_instructor_id INT,
+    IN p_first_name VARCHAR(30),
+    IN p_last_name VARCHAR(30),
+    IN p_salary DECIMAL(10,2),
+    IN p_department_name VARCHAR(30)
+)
+BEGIN
+    DECLARE instructor_exists INT DEFAULT 0;
+    DECLARE department_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO instructor_exists
+    FROM instructor
+    WHERE instructor_id = p_instructor_id;
+
+    IF instructor_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Instructor does not exist';
+    END IF;
+
+    IF p_first_name IS NULL OR TRIM(p_first_name) = ''
+       OR CHAR_LENGTH(p_first_name) > 30 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Invalid first name';
+    END IF;
+
+    IF p_last_name IS NULL OR TRIM(p_last_name) = ''
+       OR CHAR_LENGTH(p_last_name) > 30 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Invalid last name';
+    END IF;
+
+    IF p_salary IS NULL OR p_salary <= 29000
+       OR p_salary > 99999999.99 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Salary must be greater than 29000';
+    END IF;
+
+    SELECT COUNT(*)
+    INTO department_exists
+    FROM department
+    WHERE department_name = p_department_name;
+
+    IF department_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Department does not exist';
+    END IF;
+
+    UPDATE instructor
+    SET first_name = TRIM(p_first_name),
+        last_name = TRIM(p_last_name),
+        salary = p_salary,
+        department_name = p_department_name
+    WHERE instructor_id = p_instructor_id;
+
+END //
+
+DELIMITER ;
+
+
+DELIMITER //
+
+CREATE PROCEDURE update_student(
+    IN p_student_id INT,
+    IN p_first_name VARCHAR(30),
+    IN p_last_name VARCHAR(30),
+    IN p_tot_cred INT,
+    IN p_advisor_id INT,
+    IN p_department_name VARCHAR(30)
+)
+BEGIN
+    DECLARE student_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO student_exists
+    FROM student
+    WHERE student_id = p_student_id;
+
+    IF student_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Student does not exist';
+    END IF;
+
+    IF p_first_name IS NULL OR p_first_name = ''
+       OR p_last_name IS NULL OR p_last_name = '' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'First and last names are required';
+    END IF;
+
+    IF p_tot_cred IS NULL OR p_tot_cred < 0 OR p_tot_cred > 999 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Credits must be between 0 and 999';
+    END IF;
+
+    UPDATE student
+    SET first_name = p_first_name,
+        last_name = p_last_name,
+        tot_cred = p_tot_cred,
+        advisor_id = p_advisor_id,
+        department_name = p_department_name
+    WHERE student_id = p_student_id;
+
+END //
+
+DELIMITER ;
+

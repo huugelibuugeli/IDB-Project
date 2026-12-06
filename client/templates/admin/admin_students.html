@@ -227,6 +227,80 @@
                 <button type="submit">Add Student</button>
             </form>
         </section>
+        
+        <section class="form-card" aria-labelledby="edit-student-heading">
+            <h2 id="edit-student-heading">Edit Student</h2>
+
+            <form action="/admin/students/update" method="POST">
+
+                <div class="form-group">
+                    <label for="edit-student">Select Student</label>
+                    <select id="edit-student" name="student_id" required>
+                        <option value="" selected disabled>Select a student</option>
+
+                        {% for student in students %}
+                            <option
+                                value="{{ student.value }}"
+                                data-first-name="{{ student.first_name }}"
+                                data-last-name="{{ student.last_name }}"
+                                data-credits="{{ student.tot_cred }}"
+                                data-advisor="{{ student.advisor_value }}"
+                                data-department="{{ student.department_value }}"
+                            >
+                                {{ student.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-first-name">First Name</label>
+                    <input type="text" id="edit-first-name"
+                        name="first_name" maxlength="30" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-last-name">Last Name</label>
+                    <input type="text" id="edit-last-name"
+                        name="last_name" maxlength="30" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-credits">Total Credits</label>
+                    <input type="number" id="edit-credits"
+                        name="tot_cred" min="0" max="999"
+                        step="1" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-advisor">Advisor</label>
+                    <select id="edit-advisor" name="advisor_id">
+                        <option value="">No Advisor</option>
+                        {% for advisor in advisors %}
+                            <option value="{{ advisor.value }}">
+                                {{ advisor.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="edit-department">Department</label>
+                    <select id="edit-department" name="department_name">
+                        <option value="">No Department</option>
+                        {% for department in departments %}
+                            <option value="{{ department.value }}">
+                                {{ department.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="submit">Update Student</button>
+
+            </form>
+        </section>
+
 
         <section class="form-card" aria-labelledby="remove-student-heading">
             <h2 id="remove-student-heading">Remove Student</h2>
@@ -250,5 +324,25 @@
     <footer>
         The Unofficial Kent State University Portal
     </footer>
+    <script>                
+        const editStudentSelect =
+            document.getElementById("edit-student");
+        editStudentSelect.addEventListener("change", () => {
+            const selected =
+                editStudentSelect.options[
+                    editStudentSelect.selectedIndex
+                ];
+            document.getElementById("edit-first-name").value =
+                selected.dataset.firstName;
+            document.getElementById("edit-last-name").value =
+                selected.dataset.lastName;
+            document.getElementById("edit-credits").value =
+                selected.dataset.credits;
+            document.getElementById("edit-advisor").value =
+                selected.dataset.advisor;
+            document.getElementById("edit-department").value =
+                selected.dataset.department;
+        });
+    </script>
 </body>
 </html>

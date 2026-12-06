@@ -365,6 +365,128 @@
                 <button type="submit">Add Time Slot</button>
             </form>
         </section>
+        
+        <section class="form-card" aria-labelledby="update-time-slot-heading">
+            <h2 id="update-time-slot-heading">Update Time Slot</h2>
+
+            <form action="/admin/time-slots/update" method="POST">
+
+                <div class="form-group">
+                    <label for="update-time-slot">Select Time Slot</label>
+
+                    <select
+                        id="update-time-slot"
+                        name="time_slot_id"
+                        required
+                    >
+                        <option value="" selected disabled>
+                            Select a time slot to update
+                        </option>
+
+                        {% for time_slot in time_slots %}
+                            <option
+                                value="{{ time_slot.value }}"
+                                data-day="{{ time_slot.day }}"
+                                data-start-hour="{{ time_slot.start_hour }}"
+                                data-start-minute="{{ time_slot.start_minute }}"
+                                data-end-hour="{{ time_slot.end_hour }}"
+                                data-end-minute="{{ time_slot.end_minute }}"
+                            >
+                                {{ time_slot.label }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="update-day">Day</label>
+
+                    <select id="update-day" name="day" required>
+                        <option value="" selected disabled>Select a day</option>
+                        <option value="Monday">Monday</option>
+                        <option value="Tuesday">Tuesday</option>
+                        <option value="Wednesday">Wednesday</option>
+                        <option value="Thursday">Thursday</option>
+                        <option value="Friday">Friday</option>
+                        <option value="Saturday">Saturday</option>
+                        <option value="Sunday">Sunday</option>
+                    </select>
+                </div>
+
+                <div class="time-fields">
+
+                    <div class="form-group">
+                        <label for="update-start-hour">
+                            Start Hour (0-23)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="update-start-hour"
+                            name="start_hour"
+                            min="0"
+                            max="23"
+                            step="1"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="update-start-minute">
+                            Start Minute (0-59)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="update-start-minute"
+                            name="start_minute"
+                            min="0"
+                            max="59"
+                            step="1"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="update-end-hour">
+                            End Hour (0-23)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="update-end-hour"
+                            name="end_hour"
+                            min="0"
+                            max="23"
+                            step="1"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="update-end-minute">
+                            End Minute (0-59)
+                        </label>
+
+                        <input
+                            type="number"
+                            id="update-end-minute"
+                            name="end_minute"
+                            min="0"
+                            max="59"
+                            step="1"
+                            required
+                        >
+                    </div>
+
+                </div>
+
+                <button type="submit">Update Time Slot</button>
+
+            </form>
+        </section>
+
+
 
         <section class="form-card" aria-labelledby="remove-time-slot-heading">
             <h2 id="remove-time-slot-heading">Remove Time Slot</h2>
@@ -407,6 +529,32 @@
                 event.preventDefault();
                 dayCheckboxes[0].reportValidity();
             }
+        });
+        
+        const updateTimeSlotSelect =
+            document.getElementById("update-time-slot");
+
+        updateTimeSlotSelect.addEventListener("change", () => {
+
+            const selected =
+                updateTimeSlotSelect.options[
+                    updateTimeSlotSelect.selectedIndex
+                ];
+
+            document.getElementById("update-day").value =
+                selected.dataset.day;
+
+            document.getElementById("update-start-hour").value =
+                selected.dataset.startHour;
+
+            document.getElementById("update-start-minute").value =
+                selected.dataset.startMinute;
+
+            document.getElementById("update-end-hour").value =
+                selected.dataset.endHour;
+
+            document.getElementById("update-end-minute").value =
+                selected.dataset.endMinute;
         });
     </script>
 </body>
