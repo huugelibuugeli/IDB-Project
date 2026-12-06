@@ -278,6 +278,60 @@ def logout():
     flash("You have been logged out successfully.", "success")
     return redirect(url_for("login"))
 
+
+@app.route("/change-password", methods=["POST"])
+def change_password():
+    cursor = config.dbserver.cursor()
+    committed = False
+    try:
+        response = require_role(cursor, session.get("role"))
+        if response is not None:
+            return response
+        account_id = session.get("id")
+        current_password = request.form.get("current_password", "")
+        new_password = request.form.get("new_password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not current_password or not new_password or not confirm_password:
+            flash("All password fields are required.", "error")
+            return redirect(url_for("personal_info"))
+        if len(new_password) < 8:
+            flash("New password must contain at least 8 characters.", "error")
+            return redirect(url_for("personal_info"))
+        if new_password != confirm_password:
+            flash("New passwords do not match.", "error")
+            return redirect(url_for("personal_info"))
+
+        cursor.execute(
+            """
+            SELECT account_password
+            FROM account
+            WHERE account_id = %s
+            """,
+            (account_id,)
+        )
+        account = cursor.fetchone()
+        if account is None or not check_password_hash(
+            account[0], current_password
+        ):
+            flash("Your current password is incorrect.", "error")
+            return redirect(url_for("personal_info"))
+        new_password_hash = generate_password_hash(new_password)
+        cursor.callproc(
+            "update_account_password",
+            (account_id, new_password_hash)
+        )
+
+        drain_procedure_results(cursor)
+        config.dbserver.commit()
+        committed = True
+        flash("Password changed successfully.", "success")
+        return redirect(url_for("personal_info"))
+    finally:
+        if not committed:
+            config.dbserver.rollback()
+        cursor.close()
+
 @app.route("/home", methods=["GET"])
 def home():
     user_id = session.get("id")

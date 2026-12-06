@@ -817,3 +817,34 @@ END //
 
 DELIMITER ;
 
+DELIMITER //
+
+CREATE PROCEDURE update_account_password(
+    IN p_account_id INT,
+    IN p_new_password_hash VARCHAR(255)
+)
+BEGIN
+    DECLARE account_exists INT DEFAULT 0;
+
+    SELECT COUNT(*)
+    INTO account_exists
+    FROM account
+    WHERE account_id = p_account_id;
+
+    IF account_exists = 0 THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Account does not exist';
+    END IF;
+
+    IF p_new_password_hash IS NULL OR p_new_password_hash = '' THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Password hash is required';
+    END IF;
+
+    UPDATE account
+    SET account_password = p_new_password_hash
+    WHERE account_id = p_account_id;
+
+END //
+
+DELIMITER ;
